@@ -1,0 +1,4651 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>원카드 온라인 🃏</title>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
+
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Noto Sans KR', sans-serif;
+        }
+
+        body {
+            background: linear-gradient(135deg, #1a472a 0%, #0d2818 100%);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 10px;
+            color: white;
+            overflow-x: hidden;
+        }
+
+        h1 {
+            font-size: 2rem;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+        }
+
+        /* 로비 스타일 */
+        .lobby-container {
+            background: rgba(0, 0, 0, 0.5);
+            padding: 30px;
+            border-radius: 20px;
+            max-width: 500px;
+            width: 100%;
+            margin-top: 50px;
+        }
+
+        .lobby-container h2 {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .input-group {
+            margin-bottom: 15px;
+        }
+
+        .input-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+
+        .input-group input {
+            width: 100%;
+            padding: 12px;
+            border: none;
+            border-radius: 10px;
+            font-size: 1rem;
+        }
+
+        .btn {
+            padding: 12px 25px;
+            border: none;
+            border-radius: 10px;
+            font-size: 1rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s;
+            width: 100%;
+            margin-bottom: 10px;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #4ade80, #22c55e);
+            color: white;
+        }
+
+        .btn-secondary {
+            background: linear-gradient(135deg, #60a5fa, #3b82f6);
+            color: white;
+        }
+
+        .btn:hover {
+            transform: scale(1.02);
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
+        }
+
+        .btn-option {
+            padding: 10px 15px;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-radius: 8px;
+            font-size: 0.9rem;
+            font-weight: bold;
+            cursor: pointer;
+            background: rgba(255, 255, 255, 0.1);
+            color: white;
+            transition: all 0.2s;
+            flex: 1;
+            min-width: 60px;
+        }
+
+        .btn-option:hover {
+            background: rgba(255, 255, 255, 0.2);
+            transform: scale(1.05);
+        }
+
+        .btn-option.selected {
+            background: linear-gradient(135deg, #4ade80, #22c55e);
+            border-color: #4ade80;
+            color: white;
+        }
+
+        .room-code-display {
+            font-size: 2.5rem;
+            font-weight: bold;
+            text-align: center;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 20px;
+            border-radius: 15px;
+            margin: 15px 0;
+            letter-spacing: 5px;
+        }
+
+        .player-list {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            padding: 15px;
+            margin: 15px 0;
+        }
+
+        .player-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .player-item:last-child {
+            border-bottom: none;
+        }
+
+        .player-item.host::after {
+            content: '👑';
+            margin-left: 5px;
+        }
+
+        .player-item.me {
+            background: rgba(74, 222, 128, 0.2);
+            border-radius: 5px;
+        }
+
+        .connection-status {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #4ade80;
+        }
+
+        .connection-status.offline {
+            background: #ef4444;
+        }
+
+        /* 게임 영역 스타일 (기존과 동일) */
+        .game-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            width: 100%;
+            max-width: 900px;
+            background: rgba(0, 0, 0, 0.3);
+            padding: 10px 20px;
+            border-radius: 15px;
+            margin-bottom: 10px;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .direction-indicator {
+            font-size: 1.3rem;
+            padding: 5px 12px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+        }
+
+        .game-table {
+            position: relative;
+            width: 100%;
+            max-width: 900px;
+            height: 600px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .player-slot {
+            position: absolute;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transition: all 0.3s;
+        }
+
+        .player-slot.top {
+            top: 0;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+
+        .player-slot.bottom {
+            bottom: -60px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 100;
+        }
+
+        .player-slot.left {
+            left: 0;
+            top: 50%;
+            transform: translateY(-50%);
+        }
+
+        .player-slot.right {
+            right: 0;
+            top: 50%;
+            transform: translateY(-50%);
+        }
+
+        .player-slot.top-left {
+            top: 10%;
+            left: 10%;
+        }
+
+        .player-slot.top-right {
+            top: 10%;
+            right: 10%;
+        }
+
+        .player-area {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 20px 25px;
+            border-radius: 15px;
+            min-width: 200px;
+            position: relative;
+            /* 배지 위치 잡기 위해 추가 */
+        }
+
+        .player-area.current-turn {
+            box-shadow: 0 0 20px #4ade80;
+            border: 2px solid #4ade80;
+        }
+
+        .player-label {
+            font-weight: bold;
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .card-count {
+            background: rgba(255, 255, 255, 0.2);
+            padding: 2px 8px;
+            border-radius: 10px;
+            font-size: 0.85rem;
+            transition: all 0.3s;
+        }
+
+        .card-count.warning {
+            color: #ff4444;
+            /* 밝은 빨강 */
+            font-weight: bold;
+            background: rgba(0, 0, 0, 0.6);
+            /* 배경을 어둡게 하여 대비 강조 */
+            border: 1px solid #ff4444;
+            animation: pulse-red 0.8s infinite alternate;
+        }
+
+        @keyframes pulse-red {
+            from {
+                transform: scale(1);
+                box-shadow: 0 0 5px #ff4444;
+            }
+
+            to {
+                transform: scale(1.2);
+                box-shadow: 0 0 15px #ff4444;
+            }
+        }
+
+        .cards-row {
+            display: flex;
+            gap: 0;
+            flex-wrap: wrap;
+            justify-content: center;
+            max-width: 800px;
+        }
+
+        .card {
+            width: 50px !important;
+            height: 70px !important;
+            flex-shrink: 0 !important;
+            border-radius: 4px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.2s;
+            margin-left: -30px !important;
+            border: 1px solid #333;
+            box-shadow: 1px 1px 3px rgba(0, 0, 0, 0.3);
+            font-size: 0.65rem;
+            /* opacity: 0.95; 제거됨 - 요청에 의해 투명도 삭제 */
+            /* 기본 투명도 */
+            background-color: white;
+            /* 투명도 적용 시 배경 필요 */
+            background-size: 100% 100%;
+            background-repeat: no-repeat;
+            background-position: center;
+        }
+
+        .card:first-child {
+            margin-left: 0;
+        }
+
+        .card:hover:not(.disabled) {
+            transform: translateY(-10px);
+            z-index: 10;
+            opacity: 1 !important;
+            /* 호버 시 불투명 */
+        }
+
+        .card.selected {
+            transform: translateY(-20px);
+            box-shadow: 0 0 15px #4ade80;
+            border-color: #4ade80;
+            opacity: 1 !important;
+            /* 선택 시 불투명 */
+        }
+
+        .card.playable:not(.selected) {
+            border: 2px solid #4ade80 !important;
+            box-shadow: 0 0 10px #4ade80;
+        }
+
+        .card-back {
+            background: linear-gradient(135deg, #1e3a5f, #0f1f35);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .card-back::after {
+            content: '🃏';
+        }
+
+        /* 카드 이미지 스타일 */
+        .card.spade,
+        .card.club,
+        .card.heart,
+        .card.diamond {
+            background-size: 92%;
+            background-position: center;
+            background-repeat: no-repeat;
+            color: transparent;
+            text-shadow: none;
+            background-color: white;
+            border-radius: 6px;
+        }
+
+        .card.spade.val-A {
+            background-image: url('./cards/spade/A.jpg?v=1');
+        }
+
+        .card.spade.val-2 {
+            background-image: url('./cards/spade/2.jpg?v=1');
+        }
+
+        .card.spade.val-3 {
+            background-image: url('./cards/spade/3.jpg?v=1');
+        }
+
+        .card.spade.val-4 {
+            background-image: url('./cards/spade/4.jpg?v=1');
+        }
+
+        .card.spade.val-5 {
+            background-image: url('./cards/spade/5.jpg?v=1');
+        }
+
+        .card.spade.val-6 {
+            background-image: url('./cards/spade/6.jpg?v=1');
+        }
+
+        .card.spade.val-7 {
+            background-image: url('./cards/spade/7.jpg?v=1');
+        }
+
+        .card.spade.val-8 {
+            background-image: url('./cards/spade/8.jpg?v=1');
+        }
+
+        .card.spade.val-9 {
+            background-image: url('./cards/spade/9.jpg?v=1');
+        }
+
+        .card.spade.val-10 {
+            background-image: url('./cards/spade/10.jpg?v=1');
+        }
+
+        .card.spade.val-J {
+            background-image: url('./cards/spade/J.jpg?v=1');
+        }
+
+        .card.spade.val-Q {
+            background-image: url('./cards/spade/Q.jpg?v=1');
+        }
+
+        .card.spade.val-K {
+            background-image: url('./cards/spade/K.jpg?v=1');
+        }
+
+        .card.club.val-A {
+            background-image: url('cards/club/A.jpg?v=5');
+        }
+
+        .card.club.val-2 {
+            background-image: url('cards/club/2.jpg?v=5');
+        }
+
+        .card.club.val-3 {
+            background-image: url('cards/club/3.jpg?v=5');
+        }
+
+        .card.club.val-4 {
+            background-image: url('cards/club/4.jpg?v=5');
+        }
+
+        .card.club.val-5 {
+            background-image: url('cards/club/5.jpg?v=5');
+        }
+
+        .card.club.val-6 {
+            background-image: url('cards/club/6.jpg?v=5');
+        }
+
+        .card.club.val-7 {
+            background-image: url('cards/club/7.jpg?v=5');
+        }
+
+        .card.club.val-8 {
+            background-image: url('cards/club/8.jpg?v=5');
+        }
+
+        .card.club.val-9 {
+            background-image: url('cards/club/9.jpg?v=5');
+        }
+
+        .card.club.val-10 {
+            background-image: url('cards/club/10.jpg?v=5');
+        }
+
+        .card.club.val-J {
+            background-image: url('cards/club/J.jpg?v=5');
+        }
+
+        .card.club.val-Q {
+            background-image: url('cards/club/Q.jpg?v=5');
+        }
+
+        .card.club.val-K {
+            background-image: url('cards/club/K.jpg?v=5');
+        }
+
+        .card.heart.val-A {
+            background-image: url('./cards/heart/A.jpg?v=1');
+        }
+
+        .card.heart.val-2 {
+            background-image: url('./cards/heart/2.jpg?v=1');
+        }
+
+        .card.heart.val-3 {
+            background-image: url('./cards/heart/3.jpg?v=1');
+        }
+
+        .card.heart.val-4 {
+            background-image: url('./cards/heart/4.jpg?v=1');
+        }
+
+        .card.heart.val-5 {
+            background-image: url('./cards/heart/5.jpg?v=1');
+        }
+
+        .card.heart.val-6 {
+            background-image: url('./cards/heart/6.jpg?v=1');
+        }
+
+        .card.heart.val-7 {
+            background-image: url('./cards/heart/7.jpg?v=1');
+        }
+
+        .card.heart.val-8 {
+            background-image: url('./cards/heart/8.jpg?v=1');
+        }
+
+        .card.heart.val-9 {
+            background-image: url('./cards/heart/9.jpg?v=1');
+        }
+
+        .card.heart.val-10 {
+            background-image: url('./cards/heart/10.jpg?v=1');
+        }
+
+        .card.heart.val-J {
+            background-image: url('./cards/heart/J.jpg?v=1');
+        }
+
+        .card.heart.val-Q {
+            background-image: url('./cards/heart/Q.jpg?v=1');
+        }
+
+        .card.heart.val-K {
+            background-image: url('./cards/heart/K.jpg?v=1');
+        }
+
+        .card.diamond.val-A {
+            background-image: url('./cards/diamond/A.jpg?v=1');
+        }
+
+        .card.diamond.val-2 {
+            background-image: url('./cards/diamond/2.jpg?v=1');
+        }
+
+        .card.diamond.val-3 {
+            background-image: url('./cards/diamond/3.jpg?v=1');
+        }
+
+        .card.diamond.val-4 {
+            background-image: url('./cards/diamond/4.jpg?v=1');
+        }
+
+        .card.diamond.val-5 {
+            background-image: url('./cards/diamond/5.jpg?v=1');
+        }
+
+        .card.diamond.val-6 {
+            background-image: url('./cards/diamond/6.jpg?v=1');
+        }
+
+        .card.diamond.val-7 {
+            background-image: url('./cards/diamond/7.jpg?v=1');
+        }
+
+        .card.diamond.val-8 {
+            background-image: url('./cards/diamond/8.jpg?v=1');
+        }
+
+        .card.diamond.val-9 {
+            background-image: url('./cards/diamond/9.jpg?v=1');
+        }
+
+        .card.diamond.val-10 {
+            background-image: url('./cards/diamond/10.jpg?v=1');
+        }
+
+        .card.diamond.val-J {
+            background-image: url('./cards/diamond/J.jpg?v=1');
+        }
+
+        .card.diamond.val-Q {
+            background-image: url('./cards/diamond/Q.jpg?v=1');
+        }
+
+        .card.diamond.val-K {
+            background-image: url('./cards/diamond/K.jpg?v=1');
+        }
+
+        .card.black-joker {
+            background: url('cards/black_joker.png') center/contain no-repeat;
+            background-color: white;
+            color: transparent;
+        }
+
+        .card.color-joker {
+            background: url('cards/color_joker.png') center/contain no-repeat;
+            background-color: white;
+            color: transparent;
+        }
+
+        .center-area {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 15px;
+            margin-top: 60px;
+            z-index: 50;
+            position: relative;
+        }
+
+        .deck-area {
+            display: flex;
+            gap: 20px;
+            align-items: center;
+        }
+
+        .deck {
+            position: fixed !important;
+            bottom: 30px;
+            left: 30px;
+            width: 40px;
+            height: 55px;
+            z-index: 100;
+            cursor: pointer;
+        }
+
+        .deck::after {
+            content: '카드 받기';
+            position: absolute;
+            bottom: -18px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: white;
+            font-size: 10px;
+            white-space: nowrap;
+            text-shadow: 1px 1px 2px black;
+        }
+
+        .deck .card-back {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            cursor: pointer;
+            background: url('cards/card_back_custom.jpg') center/cover no-repeat !important;
+            box-shadow: 0 0 5px rgba(0, 0, 0, 0.5);
+            border-radius: 8px;
+        }
+
+        .deck.highlight {
+            box-shadow: 0 0 20px #4ade80 !important;
+            border: 4px solid #4ade80 !important;
+            animation: pulse-green 1s infinite;
+        }
+
+        @keyframes pulse-green {
+            0% {
+                transform: scale(1);
+                box-shadow: 0 0 20px #4ade80;
+            }
+
+            50% {
+                transform: scale(1.1);
+                box-shadow: 0 0 40px #4ade80;
+            }
+
+            100% {
+                transform: scale(1);
+                box-shadow: 0 0 20px #4ade80;
+            }
+        }
+
+        @keyframes bounce-green {
+
+            0%,
+            100% {
+                transform: translateY(0);
+                box-shadow: 0 0 5px #4ade80;
+            }
+
+            50% {
+                transform: translateY(-6px);
+                box-shadow: 0 0 15px #4ade80;
+            }
+        }
+
+        .discard-pile {
+            display: flex;
+            align-items: center;
+        }
+
+        .direction-indicator {
+            font-size: 0.9rem !important;
+            opacity: 0.8;
+        }
+
+        #discard-cards {
+            display: flex;
+            align-items: center;
+        }
+
+        .message-box {
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 20px;
+            border-radius: 10px;
+            font-size: 1.1rem;
+            text-align: center;
+            min-width: 200px;
+        }
+
+        .message-box.attack {
+            background: linear-gradient(135deg, #dc2626, #991b1b);
+            animation: pulse 0.5s infinite alternate;
+        }
+
+        @keyframes pulse {
+            from {
+                transform: scale(1);
+            }
+
+            to {
+                transform: scale(1.05);
+            }
+        }
+
+        .action-buttons {
+            display: none;
+            gap: 10px;
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 50;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px;
+            border-radius: 15px;
+            flex-direction: column;
+        }
+
+        /* 상대방 카드 (작게) */
+        .opponent-card {
+            width: 30px !important;
+            height: 42px !important;
+            margin-left: -18px !important;
+            font-size: 0.6rem !important;
+        }
+
+        .opponent-card:first-child {
+            margin-left: 0 !important;
+        }
+
+        /* 상대방 카드 영역 */
+        .opponent-area {
+            min-width: auto !important;
+        }
+
+        .opponent-area .cards-row {
+            max-width: 120px !important;
+            flex-wrap: wrap !important;
+            gap: 0 !important;
+            /* 갭 제거 */
+            justify-content: center !important;
+            padding-left: 10px;
+        }
+
+        .opponent-area .card {
+            margin-left: -22px !important;
+            /* 가로 겹치기 */
+            margin-bottom: -30px !important;
+            /* 세로 겹치기 */
+            box-shadow: -1px 0 2px rgba(0, 0, 0, 0.3);
+            /* 그림자로 구분 */
+        }
+
+        .opponent-area .card:first-child {
+            margin-left: 0 !important;
+        }
+
+        .opponent-area .opponent-card {
+            margin-left: 0 !important;
+            margin-bottom: 3px;
+        }
+
+        .version-badge {
+            font-size: 0.7rem;
+            color: rgba(255, 255, 255, 0.5);
+            text-align: center;
+            margin-top: 20px;
+        }
+
+        .suit-selector {
+            display: none;
+            gap: 10px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px;
+            border-radius: 15px;
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 100;
+        }
+
+        .suit-btn {
+            font-size: 2rem;
+            padding: 15px 25px;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            background: white;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        /* 반응형 */
+        @media (max-width: 600px) {
+            .game-table {
+                height: 500px;
+            }
+
+            .card {
+                width: 40px;
+                height: 56px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <h1>🃏 원카드 온라인</h1>
+
+    <!-- 로비 화면 -->
+    <div class="lobby-container" id="lobby-screen">
+        <h2>🎮 게임 로비</h2>
+        <div class="version-badge">v2.9.7</div>
+        <div id="ai-version-display" style="
+            text-align: center; 
+            font-size: 0.85rem; 
+            color: #a855f7; 
+            margin: 5px 0 15px;
+            padding: 8px;
+            background: rgba(168, 85, 247, 0.1);
+            border-radius: 8px;
+            display: none;
+        ">🧠 AI 가중치 로딩 중...</div>
+
+        <div id="main-menu">
+            <div class="input-group">
+                <label>닉네임</label>
+                <input type="text" id="nickname-input" placeholder="닉네임을 입력하세요" maxlength="10">
+            </div>
+
+            <p style="text-align:center; margin: 15px 0 5px; font-weight:bold; color:#f472b6;">⚔️ AI 배틀 아레나 (New!)</p>
+            <button class="btn" style="background:linear-gradient(135deg,#f472b6,#db2777);color:#fff;"
+                onclick="showBattleForm()">🥊 배틀 시뮬레이션</button>
+
+
+            <p style="text-align:center; margin: 15px 0 5px; font-weight:bold; color:#4ade80;">온라인 멀티플레이</p>
+            <button class="btn btn-primary" onclick="createRoom()">🏠 방 만들기</button>
+            <button class="btn btn-secondary" onclick="showJoinForm()">🚪 방 참가하기</button>
+
+            <p style="text-align:center; margin: 20px 0 5px; font-weight:bold; color:#fbbf24;">싱글 플레이어</p>
+            <button class="btn" style="background:linear-gradient(135deg,#fbbf24,#f59e0b);color:#000;"
+                onclick="showSinglePlayerForm()">🤖 AI와 대전</button>
+
+            <p style="text-align:center; margin: 20px 0 5px; font-weight:bold; color:#a855f7;">🧠 AI 학습 모드</p>
+            <button class="btn" style="background:linear-gradient(135deg,#a855f7,#7c3aed);color:#fff;"
+                onclick="showAITrainingForm()">🎓 AI 학습 시작</button>
+
+        </div>
+
+        <div id="ai-battle-form" class="hidden">
+            <h3 style="text-align:center;color:#f472b6;margin-bottom:15px;">⚔️ AI 배틀 아레나</h3>
+
+            <div style="display:flex;gap:10px;justify-content:center;margin-bottom:15px;">
+                <div style="text-align:center;">
+                    <label style="display:block;margin-bottom:5px;">Player 1</label>
+                    <div class="diff-btn-group" id="battle-p1-group"
+                        style="display:flex;flex-direction:column;gap:5px;">
+                        <button class="diff-btn" data-value="beginner"
+                            onclick="selectBattleAI('p1', 'beginner')">초급</button>
+                        <button class="diff-btn" data-value="intermediate"
+                            onclick="selectBattleAI('p1', 'intermediate')">중급</button>
+                        <button class="diff-btn" data-value="advanced"
+                            onclick="selectBattleAI('p1', 'advanced')">고급</button>
+                        <button class="diff-btn selected" data-value="expert"
+                            onclick="selectBattleAI('p1', 'expert')">최고급</button>
+                    </div>
+                </div>
+
+                <div style="display:flex;align-items:center;font-weight:bold;font-size:1.2rem;">VS</div>
+
+                <div style="text-align:center;">
+                    <label style="display:block;margin-bottom:5px;">Player 2</label>
+                    <div class="diff-btn-group" id="battle-p2-group"
+                        style="display:flex;flex-direction:column;gap:5px;">
+                        <button class="diff-btn selected" data-value="beginner"
+                            onclick="selectBattleAI('p2', 'beginner')">초급</button>
+                        <button class="diff-btn" data-value="intermediate"
+                            onclick="selectBattleAI('p2', 'intermediate')">중급</button>
+                        <button class="diff-btn" data-value="advanced"
+                            onclick="selectBattleAI('p2', 'advanced')">고급</button>
+                        <button class="diff-btn" data-value="expert"
+                            onclick="selectBattleAI('p2', 'expert')">최고급</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="input-group">
+                <label>시뮬레이션 횟수</label>
+                <input type="number" id="battle-games" value="10" min="1" max="1000"
+                    style="width:100%;padding:10px;text-align:center;border-radius:10px;border:none;">
+            </div>
+
+            <button class="btn btn-primary" style="background-color:#db2777;width:100%;" onclick="startAIBattle()">
+                ⚔️ 배틀 시작
+            </button>
+            <button class="btn btn-secondary" onclick="hideBattleForm()">취소</button>
+        </div>
+
+        <div id="single-player-form" class="hidden">
+            <div class="input-group">
+                <label>AI 상대 수</label>
+                <div id="ai-count-buttons" style="display:flex; gap:5px; flex-wrap:wrap;">
+                    <button class="btn-option" data-value="1" onclick="selectAICount(1)">1명</button>
+                    <button class="btn-option" data-value="2" onclick="selectAICount(2)">2명</button>
+                    <button class="btn-option selected" data-value="3" onclick="selectAICount(3)">3명</button>
+                    <button class="btn-option" data-value="4" onclick="selectAICount(4)">4명</button>
+                    <button class="btn-option" data-value="5" onclick="selectAICount(5)">5명</button>
+                </div>
+            </div>
+            <div class="input-group">
+                <label>AI 난이도</label>
+                <div id="ai-difficulty-buttons" style="display:flex; gap:5px; flex-wrap:wrap;">
+                    <button class="btn-option" data-value="beginner"
+                        onclick="selectAIDifficulty('beginner')">🟢<br>초급</button>
+                    <button class="btn-option selected" data-value="intermediate"
+                        onclick="selectAIDifficulty('intermediate')">🟡<br>중급</button>
+                    <button class="btn-option" data-value="advanced"
+                        onclick="selectAIDifficulty('advanced')">🟠<br>고급</button>
+                    <button class="btn-option" data-value="expert"
+                        onclick="selectAIDifficulty('expert')">🔴<br>최고급</button>
+                </div>
+            </div>
+            <button class="btn btn-primary" onclick="startSinglePlayer()">🎮 게임 시작</button>
+            <button class="btn btn-secondary" onclick="hideSinglePlayerForm()">취소</button>
+        </div>
+
+        <div id="ai-training-form" class="hidden">
+            <h3 style="text-align:center;color:#a855f7;margin-bottom:15px;">🧠 AI 학습 모드</h3>
+            <div class="input-group">
+                <label>AI 플레이어 수</label>
+                <select id="training-ai-count" style="width:100%;padding:12px;border-radius:10px;font-size:1rem;">
+                    <option value="2">2명</option>
+                    <option value="3">3명</option>
+                    <option value="4" selected>4명 (추천)</option>
+                    <option value="5">5명</option>
+                    <option value="6">6명 (최대)</option>
+                </select>
+            </div>
+            <div class="input-group">
+                <label>게임 속도</label>
+                <select id="training-speed" style="width:100%;padding:12px;border-radius:10px;font-size:1rem;">
+                    <option value="1000">보통 (1초)</option>
+                    <option value="500" selected>빠름 (0.5초)</option>
+                    <option value="100">초고속 (0.1초)</option>
+                </select>
+            </div>
+            <p style="text-align:center;color:#888;font-size:0.9rem;margin:10px 0;">
+                ⚠️ 학습은 중단 버튼을 누르거나 브라우저를 닫을 때까지 계속됩니다.<br>
+                중단 시 자동으로 가중치 파일이 다운로드됩니다.
+            </p>
+            <button class="btn" style="background:linear-gradient(135deg,#a855f7,#7c3aed);color:#fff;width:100%;"
+                onclick="startAITraining()">🎓 무한 학습 시작</button>
+            <button class="btn btn-secondary" onclick="hideAITrainingForm()">취소</button>
+        </div>
+
+        <div id="join-form" class="hidden">
+            <div class="input-group">
+                <label>방 코드</label>
+                <input type="number" id="room-code-input" placeholder="4자리 숫자 코드" maxlength="4"
+                    style="text-transform: uppercase;"
+                    oninput="if(this.value.length > 4) this.value = this.value.slice(0, 4);">
+            </div>
+            <button class="btn btn-primary" onclick="joinRoom()">참가하기</button>
+            <button class="btn btn-secondary" onclick="hideJoinForm()">취소</button>
+        </div>
+
+        <div id="waiting-room" class="hidden">
+            <div class="room-code-display" id="room-code-display">------</div>
+            <p style="text-align:center;margin-bottom:10px;">친구에게 이 코드를 공유하세요!</p>
+
+            <div class="player-list" id="player-list">
+                <!-- 플레이어 목록이 여기에 표시됨 -->
+            </div>
+
+            <div id="host-controls" class="hidden">
+                <button class="btn btn-primary" onclick="startOnlineGame()" id="start-game-btn" disabled>
+                    🎮 게임 시작 (최소 2명 필요)
+                </button>
+            </div>
+
+            <button class="btn btn-secondary" onclick="leaveRoom()">🚪 나가기</button>
+        </div>
+    </div>
+
+    <!-- 게임 화면 -->
+    <div id="game-screen" class="hidden" style="width:100%;max-width:900px;">
+        <div class="game-header">
+            <div>
+                <span id="turn-text">대기 중...</span>
+            </div>
+            <div class="direction-indicator" id="direction">⟳ 시계</div>
+            <div>
+                <span id="deck-count">덱: 0</span>
+            </div>
+        </div>
+
+        <div class="game-table">
+            <div class="player-slot top" id="slot-top"></div>
+            <div class="player-slot left" id="slot-left"></div>
+            <div class="player-slot right" id="slot-right"></div>
+            <div class="player-slot top-left" id="slot-top-left"></div>
+            <div class="player-slot top-right" id="slot-top-right"></div>
+
+            <div class="center-area">
+                <div class="deck-area">
+                    <div class="deck" onclick="drawCardOnline()">
+                        <div class="card-back"></div>
+                    </div>
+                    <div class="discard-pile" id="discard-cards"></div>
+                </div>
+                <div class="message-box" id="message">게임 시작!</div>
+                <div class="action-buttons" id="action-buttons">
+                    <button class="btn btn-primary" onclick="playSelectedCardsOnline()">카드 내기</button>
+                    <button class="btn btn-secondary" onclick="clearSelection()">취소</button>
+                </div>
+            </div>
+
+            <div class="player-slot bottom" id="slot-bottom"></div>
+        </div>
+    </div>
+
+    <!-- 무늬 선택 -->
+    <div class="suit-selector" id="suit-selector">
+        <button class="suit-btn" style="color:#000;" onclick="selectSuitOnline('spade')">♠</button>
+        <button class="suit-btn" style="color:#e11d48;" onclick="selectSuitOnline('heart')">♥</button>
+        <button class="suit-btn" style="color:#e11d48;" onclick="selectSuitOnline('diamond')">♦</button>
+        <button class="suit-btn" style="color:#000;" onclick="selectSuitOnline('club')">♣</button>
+    </div>
+
+    <script>
+        // Firebase 설정
+        const firebaseConfig = {
+            apiKey: "AIzaSyAGTaZRCiIUhJ0V2sKwoKgXsg3AU6DzP0I",
+            authDomain: "dkcard-89e9c.firebaseapp.com",
+            databaseURL: "https://dkcard-89e9c-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "dkcard-89e9c",
+            storageBucket: "dkcard-89e9c.firebasestorage.app",
+            messagingSenderId: "751954902270",
+            appId: "1:751954902270:web:aab0b4edafc91ee0d679af",
+            measurementId: "G-NEVTYKXZ0T"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+        const auth = firebase.auth();
+
+        // 익명 로그인 자동 수행 (DB 권한 해결용)
+        auth.signInAnonymously()
+            .then(() => {
+                console.log('Firebase Auth: Signed in anonymously');
+            })
+            .catch((error) => {
+                console.error('Firebase Auth Error:', error);
+                alert('서버 인증 실패: ' + error.message);
+            });
+
+        // 게임 상태
+        let myPlayerId = null;
+        let myNickname = '';
+        let currentRoomCode = null;
+        let isHost = false;
+        let roomRef = null;
+        let gameState = null;
+        let players = [];
+        let selectedCards = [];
+        let lastTurnIndex = -1; // 턴 변경 감지용
+
+        // AI 배틀 모드 설정
+        let battleConfig = null;
+        let battleP1Diff = 'expert'; // 기본값
+        let battleP2Diff = 'beginner'; // 기본값
+
+        // 알림음 생성
+        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+
+        function playTurnSound() {
+            try {
+                const oscillator = audioContext.createOscillator();
+                const gainNode = audioContext.createGain();
+
+                oscillator.connect(gainNode);
+                gainNode.connect(audioContext.destination);
+
+                oscillator.frequency.setValueAtTime(880, audioContext.currentTime); // A5
+                oscillator.frequency.setValueAtTime(1175, audioContext.currentTime + 0.1); // D6
+
+                gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.3);
+
+                oscillator.start(audioContext.currentTime);
+                oscillator.stop(audioContext.currentTime + 0.3);
+            } catch (e) {
+                console.log('Sound not available');
+            }
+        }
+
+        function playShuffleSound() {
+            try {
+                // 카드 셔플 효과음 (빠른 노이즈)
+                for (let i = 0; i < 8; i++) {
+                    setTimeout(() => {
+                        const bufferSize = 2 * audioContext.sampleRate;
+                        const noiseBuffer = audioContext.createBuffer(1, bufferSize, audioContext.sampleRate);
+                        const output = noiseBuffer.getChannelData(0);
+                        for (let j = 0; j < bufferSize; j++) {
+                            output[j] = Math.random() * 2 - 1;
+                        }
+                        const whiteNoise = audioContext.createBufferSource();
+                        whiteNoise.buffer = noiseBuffer;
+
+                        const gainNode = audioContext.createGain();
+                        const filter = audioContext.createBiquadFilter();
+                        filter.type = 'highpass';
+                        filter.frequency.value = 1000;
+
+                        whiteNoise.connect(filter);
+                        filter.connect(gainNode);
+                        gainNode.connect(audioContext.destination);
+
+                        gainNode.gain.setValueAtTime(0.05, audioContext.currentTime);
+                        gainNode.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + 0.1);
+
+                        whiteNoise.start(audioContext.currentTime);
+                        whiteNoise.stop(audioContext.currentTime + 0.1);
+                    }, i * 50);
+                }
+            } catch (e) {
+                console.log('Shuffle sound error');
+            }
+        }
+
+        function playCardPlaySound() {
+            // 착! (더 짧고 간결하게)
+            try {
+                const t = audioContext.currentTime;
+
+                // 1. 타격감 (Snap) - 아주 짧게
+                const osc = audioContext.createOscillator();
+                const oscGain = audioContext.createGain();
+                osc.connect(oscGain);
+                oscGain.connect(audioContext.destination);
+
+                osc.frequency.setValueAtTime(800, t); // 시작 주파수 높임 (날카롭게)
+                osc.frequency.exponentialRampToValueAtTime(100, t + 0.05); // 빠르게 떨어짐
+
+                oscGain.gain.setValueAtTime(0.8, t);
+                oscGain.gain.exponentialRampToValueAtTime(0.01, t + 0.05); // 0.05초 만에 사라짐
+
+                osc.start(t);
+                osc.stop(t + 0.05);
+
+                // 2. 마찰음 (Click/Clack)
+                const bufferSize = audioContext.sampleRate * 0.05; // 0.05초
+                const buffer = audioContext.createBuffer(1, bufferSize, audioContext.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+
+                const noise = audioContext.createBufferSource();
+                noise.buffer = buffer;
+                const noiseFilter = audioContext.createBiquadFilter();
+                noiseFilter.type = 'highpass';
+                noiseFilter.frequency.value = 2000; // 고음역대만 사용
+
+                const noiseGain = audioContext.createGain();
+                noiseGain.gain.setValueAtTime(0.5, t);
+                noiseGain.gain.exponentialRampToValueAtTime(0.01, t + 0.03);
+
+                noise.connect(noiseFilter);
+                noiseFilter.connect(noiseGain);
+                noiseGain.connect(audioContext.destination);
+
+                noise.start(t);
+            } catch (e) { }
+        }
+
+        function playCardDrawSound() {
+            // 스윽 (종이 넘기는 소리)
+            try {
+                const t = audioContext.currentTime;
+                const duration = 0.15; // 약간 더 짧게
+
+                const bufferSize = audioContext.sampleRate * duration;
+                const buffer = audioContext.createBuffer(1, bufferSize, audioContext.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+
+                const noise = audioContext.createBufferSource();
+                noise.buffer = buffer;
+
+                // Bandpass로 종이 특유의 '사각' 소리 구현
+                const filter = audioContext.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.Q.value = 1;
+                filter.frequency.setValueAtTime(1000, t);
+                filter.frequency.linearRampToValueAtTime(2500, t + duration); // 주파수 스윕
+
+                const gainNode = audioContext.createGain();
+                gainNode.gain.setValueAtTime(0, t);
+                gainNode.gain.linearRampToValueAtTime(0.5, t + 0.02); // 빠른 어택
+                gainNode.gain.linearRampToValueAtTime(0, t + duration); // 페이드 아웃
+
+                noise.connect(filter);
+                filter.connect(gainNode);
+                gainNode.connect(audioContext.destination);
+
+                noise.start(t);
+            } catch (e) { }
+        }
+
+        function playSuitChangeSound() {
+            // 띠리링~ (문양 변경 - 아르페지오 효과)
+            try {
+                const now = audioContext.currentTime;
+                const notes = [523.25, 659.25, 783.99, 1046.50]; // C E G C (도미솔도)
+
+                notes.forEach((freq, i) => {
+                    const osc = audioContext.createOscillator();
+                    const gain = audioContext.createGain();
+
+                    osc.connect(gain);
+                    gain.connect(audioContext.destination);
+
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, now + i * 0.1);
+
+                    gain.gain.setValueAtTime(0, now + i * 0.1);
+                    gain.gain.linearRampToValueAtTime(0.1, now + i * 0.1 + 0.05);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.1 + 0.3);
+
+                    osc.start(now + i * 0.1);
+                    osc.stop(now + i * 0.1 + 0.3);
+                });
+            } catch (e) { }
+        }
+
+        function playGameOverSound() {
+            try {
+                // 슬픈 하강 멜로디
+                const notes = [440, 392, 349, 293]; // A4, G4, F4, D4
+                notes.forEach((freq, i) => {
+                    setTimeout(() => {
+                        const oscillator = audioContext.createOscillator();
+                        const gainNode = audioContext.createGain();
+
+                        oscillator.type = 'sine';
+                        oscillator.connect(gainNode);
+                        gainNode.connect(audioContext.destination);
+
+                        oscillator.frequency.setValueAtTime(freq, audioContext.currentTime);
+                        gainNode.gain.setValueAtTime(0.25, audioContext.currentTime);
+                        gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.4);
+
+                        oscillator.start(audioContext.currentTime);
+                        oscillator.stop(audioContext.currentTime + 0.4);
+                    }, i * 300);
+                });
+            } catch (e) {
+                console.log('Game over sound not available');
+            }
+        }
+
+        let isSinglePlayer = false;
+        let aiTurnWatchdog = null; // AI 턴 감시용 타이머
+        let singlePlayerState = {
+            deck: [],
+            discardPile: [],
+            currentPlayerIndex: 0,
+            direction: 1,
+            attackStack: 0,
+            attackType: null,
+            currentSuit: null,
+            skipTurns: 0
+        };
+        const AI_NAMES = ['🤖 AI-1', '🦾 AI-2', '🔧 AI-3', '⚙️ AI-4', '🛠️ AI-5', '🔩 AI-6'];
+
+        // AI 난이도 설정
+        let aiDifficulty = 'intermediate'; // beginner, intermediate, advanced, expert
+
+        // === AI 학습 모드 ===
+        let isAITrainingMode = false;
+        let trainingConfig = {
+            aiCount: 4,
+            speed: 500,
+            totalGames: 30,
+            currentGame: 0
+        };
+        let trainingStats = {
+            gamesPlayed: 0,
+            aiWins: {},  // { 'AI-1': 5, 'AI-2': 3, ... }
+            strategySuccess: {
+                jokerSave: { used: 0, wins: 0 },      // 조커 보존 전략
+                earlyAttack: { used: 0, wins: 0 },    // 조기 공격 전략
+                normalFirst: { used: 0, wins: 0 },    // 일반 카드 우선
+                counterAttack: { used: 0, wins: 0 }   // 역공격 전략
+            }
+        };
+        // 학습된 가중치 (localStorage에서 로드)
+        let aiWeights = {
+            jokerSaveWeight: 1.0,
+            earlyAttackWeight: 1.0,
+            normalFirstWeight: 1.0,
+            counterAttackWeight: 1.0
+        };
+
+        const suitSymbols = {
+            'spade': '♠', 'heart': '♥', 'diamond': '♦', 'club': '♣'
+        };
+
+        // 유틸리티 함수
+        function generateRoomCode() {
+            // 4자리 숫자 생성
+            return Math.floor(1000 + Math.random() * 9000).toString();
+        }
+
+        function generatePlayerId() {
+            return 'player_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+        }
+
+        // 싱글 플레이어 함수
+        function showSinglePlayerForm() {
+            document.getElementById('main-menu').classList.add('hidden');
+            document.getElementById('single-player-form').classList.remove('hidden');
+        }
+
+        function hideSinglePlayerForm() {
+            document.getElementById('single-player-form').classList.add('hidden');
+            document.getElementById('main-menu').classList.remove('hidden');
+        }
+
+        // === 싱글 플레이어 버튼 선택 ===
+        let selectedAICount = 3;
+        let selectedAIDifficulty = 'intermediate';
+
+        function selectAICount(count) {
+            selectedAICount = count;
+            document.querySelectorAll('#ai-count-buttons .btn-option').forEach(btn => {
+                btn.classList.toggle('selected', parseInt(btn.dataset.value) === count);
+            });
+        }
+
+        // === AI 배틀 모드 ===
+
+        function showBattleForm() {
+            document.getElementById('main-menu').classList.add('hidden');
+            document.getElementById('ai-battle-form').classList.remove('hidden');
+
+            // UI 색상 초기화 (현재 설정된 난이도에 맞춰 색상 적용)
+            selectBattleAI('p1', battleP1Diff);
+            selectBattleAI('p2', battleP2Diff);
+        }
+
+        function hideBattleForm() {
+            document.getElementById('ai-battle-form').classList.add('hidden');
+            document.getElementById('main-menu').classList.remove('hidden');
+        }
+
+        function selectBattleAI(player, diff) {
+            const colors = {
+                'beginner': '#22c55e',      // Green
+                'intermediate': '#eab308',  // Yellow-Gold
+                'advanced': '#f97316',      // Orange
+                'expert': '#ef4444'         // Red
+            };
+
+            if (player === 'p1') {
+                battleP1Diff = diff;
+                document.querySelectorAll('#battle-p1-group .diff-btn').forEach(b => {
+                    b.classList.remove('selected');
+                    b.style.backgroundColor = ''; // Reset
+                    b.style.color = '';
+                });
+                const btn = document.querySelector(`#battle-p1-group .diff-btn[data-value="${diff}"]`);
+                btn.classList.add('selected');
+                btn.style.backgroundColor = colors[diff];
+                btn.style.color = '#fff'; // Text white for contrast
+            } else {
+                battleP2Diff = diff;
+                document.querySelectorAll('#battle-p2-group .diff-btn').forEach(b => {
+                    b.classList.remove('selected');
+                    b.style.backgroundColor = '';
+                    b.style.color = '';
+                });
+                const btn = document.querySelector(`#battle-p2-group .diff-btn[data-value="${diff}"]`);
+                btn.classList.add('selected');
+                btn.style.backgroundColor = colors[diff];
+                btn.style.color = '#fff';
+            }
+        }
+
+        function selectAIDifficulty(difficulty) {
+            selectedAIDifficulty = difficulty;
+            document.querySelectorAll('#ai-difficulty-buttons .btn-option').forEach(btn => {
+                btn.classList.toggle('selected', btn.dataset.value === difficulty);
+            });
+        }
+
+        // === AI 학습 모드 함수 ===
+        function showAITrainingForm() {
+            document.getElementById('main-menu').classList.add('hidden');
+            document.getElementById('ai-training-form').classList.remove('hidden');
+            loadAIWeights(); // 저장된 가중치 로드
+        }
+
+        function hideAITrainingForm() {
+            document.getElementById('ai-training-form').classList.add('hidden');
+            document.getElementById('main-menu').classList.remove('hidden');
+        }
+
+        function loadAIWeights() {
+            // 1. 먼저 서버의 기본 가중치 로드 시도 (캐시 방지)
+            fetch('ai_weights.json?t=' + new Date().getTime())
+                .then(res => res.json())
+                .then(serverWeights => {
+                    console.log('서버 AI 가중치 로드됨:', serverWeights);
+                    // 서버 가중치를 기본값으로 사용
+                    aiWeights = {
+                        jokerSaveWeight: serverWeights.jokerSaveWeight || 1.0,
+                        earlyAttackWeight: serverWeights.earlyAttackWeight || 1.0,
+                        normalFirstWeight: serverWeights.normalFirstWeight || 1.0,
+                        counterAttackWeight: serverWeights.counterAttackWeight || 1.0
+                    };
+
+                    // AI 버전 정보 저장
+                    window.aiVersionInfo = {
+                        gamesLearned: serverWeights.gamesLearned || 0,
+                        lastUpdated: serverWeights.lastUpdated || null
+                    };
+                    updateAIVersionDisplay();
+
+                    // 2. localStorage에 더 최신 데이터가 있으면 덮어쓰기
+                    const localSaved = localStorage.getItem('onecard_ai_weights');
+                    if (localSaved) {
+                        try {
+                            const localWeights = JSON.parse(localSaved);
+                            // localStorage가 있으면 우선 사용
+                            aiWeights = localWeights;
+                            console.log('로컬 AI 가중치 적용:', localWeights);
+                        } catch (e) { }
+                    }
+                })
+                .catch(err => {
+                    console.log('서버 가중치 로드 실패, localStorage 사용');
+                    const saved = localStorage.getItem('onecard_ai_weights');
+                    if (saved) {
+                        try {
+                            aiWeights = JSON.parse(saved);
+                        } catch (e) { }
+                    }
+                    window.aiVersionInfo = { gamesLearned: 0, lastUpdated: null };
+                    updateAIVersionDisplay();
+                });
+        }
+
+        function updateAIVersionDisplay() {
+            const display = document.getElementById('ai-version-display');
+            if (!display) return;
+
+            const info = window.aiVersionInfo || { gamesLearned: 0, lastUpdated: null };
+            if (info.gamesLearned > 0) {
+                const date = info.lastUpdated ? new Date(info.lastUpdated).toLocaleDateString('ko-KR') : '알 수 없음';
+                display.innerHTML = `🧠 AI 학습: <strong>${info.gamesLearned.toLocaleString()}게임</strong> (${date})`;
+                display.style.display = 'block';
+            } else {
+                display.innerHTML = '🧠 AI: 기본 가중치 사용 중';
+                display.style.display = 'block';
+            }
+        }
+
+        function saveAIWeights() {
+            localStorage.setItem('onecard_ai_weights', JSON.stringify(aiWeights));
+        }
+
+        // 학습된 가중치를 JSON 파일로 다운로드
+        function downloadAIWeights() {
+            // 이전 학습량 + 현재 세션 학습량
+            const previousGames = (window.aiVersionInfo && window.aiVersionInfo.gamesLearned) || 0;
+            const currentSessionGames = trainingStats.gamesPlayed || 0;
+            const totalGames = previousGames + currentSessionGames;
+
+            // KST 시간 구하기 (UTC+9)
+            const now = new Date();
+            const kstDate = new Date(now.getTime() + (9 * 60 * 60 * 1000));
+            const lastUpdatedISO = kstDate.toISOString().replace('Z', '+09:00');
+
+            const data = {
+                ...aiWeights,
+                lastUpdated: lastUpdatedISO,
+                gamesLearned: totalGames
+            };
+            const blob = new Blob([JSON.stringify(data, null, 4)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'ai_weights.json';
+            a.click();
+            URL.revokeObjectURL(url);
+            console.log('AI 가중치 다운로드됨:', data);
+        }
+        function startAIBattle() {
+            stopAITraining(); // 기존 루프 중단 (중요!)
+            const games = parseInt(document.getElementById('battle-games').value) || 10;
+
+            battleConfig = {
+                active: true,
+                p1Diff: battleP1Diff,
+                p2Diff: battleP2Diff,
+                totalGames: games,
+                currentGame: 0,
+                wins: { p1: 0, p2: 0, draw: 0 }
+            };
+
+            // 학습 모드 재사용 (속도 빠름)
+            isAITrainingMode = true;
+            // 5판 이상이면 초고속 모드(0ms), 아니면 관전 모드(50ms)
+            if (battleConfig.totalGames >= 5) {
+                trainingConfig.speed = 0;
+            } else {
+                trainingConfig.speed = 50;
+            }
+            isSinglePlayer = true;
+
+            // 모니터 UI 재활용
+            document.getElementById('lobby-screen').classList.add('hidden');
+            showTrainingMonitor();
+
+            // 모니터 제목 등 변경
+            updateBattleMonitor();
+
+            startNextTrainingGame();
+        }
+
+        function updateBattleMonitor() {
+            if (!battleConfig || !battleConfig.active) return;
+
+            const p1WinRate = ((battleConfig.wins.p1 / (battleConfig.currentGame || 1)) * 100).toFixed(1);
+            const p2WinRate = ((battleConfig.wins.p2 / (battleConfig.currentGame || 1)) * 100).toFixed(1);
+
+            const p1 = players.find(p => p.id === 'ai-p1');
+            const p2 = players.find(p => p.id === 'ai-p2');
+            const p1Count = p1 ? p1.hand.length : 0;
+            const p2Count = p2 ? p2.hand.length : 0;
+
+            const html = `
+                <h3>⚔️ AI 배틀 진행 중... (${battleConfig.currentGame}/${battleConfig.totalGames})</h3>
+                <div style="font-size:0.9rem;color:#ccc;margin-bottom:10px;">
+                    현재 턴: ${trainingTurnCount} | 상태: ${singlePlayerState.currentSuit} / ${singlePlayerState.attackStack || 0}
+                </div>
+                <div style="display:flex;justify-content:space-around;margin-top:20px;">
+                    <div style="text-align:center;">
+                        <h4 style="color:#a78bfa;">Player 1 (${battleConfig.p1Diff})</h4>
+                        <div style="font-size:2rem;font-weight:bold;">${battleConfig.wins.p1}승</div>
+                        <div>승률: ${p1WinRate}%</div>
+                        <div style="margin-top:5px;background:rgba(255,255,255,0.1);padding:5px;border-radius:5px;">
+                            카드: <span style="font-weight:bold;color:${p1Count < 3 ? '#ef4444' : '#fff'}">${p1Count}장</span>
+                        </div>
+                    </div>
+                    <div style="text-align:center;">
+                        <h4 style="color:#f472b6;">Player 2 (${battleConfig.p2Diff})</h4>
+                        <div style="font-size:2rem;font-weight:bold;">${battleConfig.wins.p2}승</div>
+                        <div>승률: ${p2WinRate}%</div>
+                        <div style="margin-top:5px;background:rgba(255,255,255,0.1);padding:5px;border-radius:5px;">
+                            카드: <span style="font-weight:bold;color:${p2Count < 3 ? '#ef4444' : '#fff'}">${p2Count}장</span>
+                        </div>
+                    </div>
+                </div>
+                <button class="btn" style="margin-top:20px;background:#ef4444;" onclick="stopAITraining()">⏹ 배틀 중단</button>
+            `;
+
+            const monitor = document.getElementById('training-monitor');
+            if (monitor) monitor.innerHTML = html;
+        }
+
+        // === AI 학습(자동 플레이) 모드 ===
+        function startAITraining() {
+            stopAITraining(); // 기존 루프 중단 (중요!)
+            battleConfig = null; // 배틀 초기화
+
+            trainingConfig.aiCount = parseInt(document.getElementById('training-ai-count').value);
+            trainingConfig.speed = parseInt(document.getElementById('training-speed').value);
+            trainingConfig.totalGames = Infinity; // 무한 학습
+            trainingConfig.currentGame = 0;
+
+            // 통계 초기화
+            trainingStats = {
+                gamesPlayed: 0,
+                aiWins: {},
+                strategySuccess: {
+                    jokerSave: { used: 0, wins: 0 },
+                    earlyAttack: { used: 0, wins: 0 },
+                    normalFirst: { used: 0, wins: 0 },
+                    counterAttack: { used: 0, wins: 0 }
+                }
+            };
+
+            isAITrainingMode = true;
+            isSinglePlayer = true;
+
+            // AI 이름 초기화 (통계용)
+            for (let i = 0; i < trainingConfig.aiCount; i++) {
+                trainingStats.aiWins[AI_NAMES[i]] = 0;
+            }
+
+            document.getElementById('lobby-screen').classList.add('hidden');
+            showTrainingMonitor();
+            startNextTrainingGame();
+        }
+
+        function showTrainingMonitor() {
+            // 학습 모니터 UI 생성
+            let monitorHtml = `
+                <div id="training-monitor" style="
+                    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+                    background: linear-gradient(135deg, #1a1a2e, #16213e);
+                    z-index: 1000; overflow: auto; padding: 20px; box-sizing: border-box;
+                ">
+                    <div style="max-width: 600px; margin: 0 auto;">
+                        <h2 style="text-align:center; color:#a855f7; margin-bottom:20px;">
+                            🧠 AI 학습 모니터
+                        </h2>
+                        
+                        <div style="background:rgba(0,0,0,0.3); padding:15px; border-radius:10px; margin-bottom:15px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center;">
+                                <span>🎮 학습된 게임 수</span>
+                                <span id="training-progress" style="font-size:2rem; color:#4ade80;">0</span>
+                            </div>
+                        </div>
+
+                        <div style="background:rgba(0,0,0,0.3); padding:15px; border-radius:10px; margin-bottom:15px;">
+                            <h3 style="color:#fbbf24; margin-bottom:10px;">📊 AI별 승률</h3>
+                            <div id="ai-win-stats"></div>
+                        </div>
+
+                        <div style="background:rgba(0,0,0,0.3); padding:15px; border-radius:10px; margin-bottom:15px;">
+                            <h3 style="color:#4ade80; margin-bottom:10px;">🎯 전략별 효율</h3>
+                            <div id="strategy-stats"></div>
+                        </div>
+
+                        <div style="background:rgba(0,0,0,0.3); padding:15px; border-radius:10px; margin-bottom:15px;">
+                            <h3 style="color:#60a5fa; margin-bottom:10px;">🎮 현재 게임</h3>
+                            <div id="current-game-view" style="min-height:100px;"></div>
+                        </div>
+
+                        <div style="display:flex; gap:10px;">
+                            <button class="btn btn-secondary" onclick="stopAITraining()" style="flex:1;">
+                                ⏹️ 학습 중단
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            document.body.insertAdjacentHTML('beforeend', monitorHtml);
+            updateTrainingMonitor();
+        }
+
+        function updateTrainingMonitor() {
+            const progress = document.getElementById('training-progress');
+            const aiStats = document.getElementById('ai-win-stats');
+            const strategyStats = document.getElementById('strategy-stats');
+
+            if (!progress) return;
+
+            // 학습된 게임 수 업데이트 (누적)
+            const previousGames = (window.aiVersionInfo && window.aiVersionInfo.gamesLearned) || 0;
+            const currentSessionGames = trainingStats.gamesPlayed || 0;
+            progress.textContent = (previousGames + currentSessionGames).toLocaleString();
+
+            // AI 승률 업데이트
+            let aiHtml = '';
+            for (let name in trainingStats.aiWins) {
+                const wins = trainingStats.aiWins[name];
+                const winRate = trainingStats.gamesPlayed > 0 ?
+                    Math.round((wins / trainingStats.gamesPlayed) * 100) : 0;
+                aiHtml += `
+                    <div style="display:flex; justify-content:space-between; padding:5px 0; border-bottom:1px solid rgba(255,255,255,0.1);">
+                        <span>${name}</span>
+                        <span style="color:#4ade80;">${wins}승 (${winRate}%)</span>
+                    </div>
+                `;
+            }
+            aiStats.innerHTML = aiHtml;
+
+            // 전략 효율 업데이트
+            let stratHtml = '';
+            const strategies = {
+                jokerSave: '🃏 조커 보존',
+                earlyAttack: '⚔️ 조기 공격',
+                normalFirst: '🎴 일반카드 우선',
+                counterAttack: '🔄 역공격'
+            };
+            for (let key in strategies) {
+                const s = trainingStats.strategySuccess[key];
+                const rate = s.used > 0 ? Math.round((s.wins / s.used) * 100) : 0;
+                const weight = aiWeights[key + 'Weight'] || 1.0;
+                stratHtml += `
+                    <div style="display:flex; justify-content:space-between; padding:5px 0; border-bottom:1px solid rgba(255,255,255,0.1);">
+                        <span>${strategies[key]}</span>
+                        <span>
+                            <span style="color:#60a5fa;">${s.wins}/${s.used}</span>
+                            <span style="color:#fbbf24; margin-left:10px;">가중치: ${weight.toFixed(2)}</span>
+                        </span>
+                    </div>
+                `;
+            }
+            strategyStats.innerHTML = stratHtml;
+        }
+
+        function startNextTrainingGame() {
+            // 좀비 루프 방지: 학습 모드가 꺼져있으면 즉시 종료
+            if (!isAITrainingMode) return;
+
+            // === 배틀 모드 종료 체크 ===
+            if (battleConfig && battleConfig.active) {
+                if (battleConfig.currentGame >= battleConfig.totalGames) {
+                    alert(`⚔️ 배틀 종료!\n\nP1(${battleConfig.p1Diff}): ${battleConfig.wins.p1}승\nP2(${battleConfig.p2Diff}): ${battleConfig.wins.p2}승\n무승부: ${battleConfig.wins.draw}`);
+                    stopAITraining();
+                    return;
+                }
+                battleConfig.currentGame++;
+                updateBattleMonitor(); // 모니터 갱신
+            } else {
+                // 일반 학습 모드 체크
+                if (trainingStats.gamesPlayed >= trainingConfig.totalGames) {
+                    finishAITraining();
+                    return;
+                }
+                trainingConfig.currentGame++;
+                // updateTrainingMonitor는 일반 모드에서만
+                if (typeof updateTrainingMonitor === 'function') updateTrainingMonitor();
+            }
+
+            // 플레이어 배열 생성
+            players = [];
+
+            if (battleConfig && battleConfig.active) {
+                // ⚔️ 배틀 모드: 1vs1 (P1 vs P2)
+                // P1
+                players.push({
+                    id: 'ai-p1',
+                    name: `P1`,
+                    isHuman: false, isMe: false, hand: [], slot: 'bottom',
+                    difficulty: battleConfig.p1Diff,
+                    isBankrupt: false, rank: null,
+                    strategiesUsed: []
+                });
+                // P2
+                players.push({
+                    id: 'ai-p2',
+                    name: `P2`,
+                    isHuman: false, isMe: false, hand: [], slot: 'top',
+                    difficulty: battleConfig.p2Diff,
+                    isBankrupt: false, rank: null,
+                    strategiesUsed: []
+                });
+            } else {
+                // 🎓 일반 학습 모드 (기존 로직)
+                for (let i = 0; i < trainingConfig.aiCount; i++) {
+                    players.push({
+                        id: 'ai_' + i,
+                        name: AI_NAMES[i],
+                        hand: [],
+                        isMe: false, isHuman: false, isBankrupt: false, rank: null,
+                        slot: getSlotForPlayer(i, trainingConfig.aiCount, 0),
+                        difficulty: 'expert', // 학습은 기본적으로 최고급끼리
+                        strategiesUsed: []
+                    });
+                }
+            }
+
+            // 덱 생성 및 셔플
+            singlePlayerState.deck = createDeck();
+            shuffle(singlePlayerState.deck);
+
+            // 카드 분배
+            for (let p of players) {
+                for (let i = 0; i < 7; i++) { // 배틀은 7장씩
+                    p.hand.push(singlePlayerState.deck.pop());
+                }
+            }
+
+            // 첫 카드
+            let firstCard;
+            do {
+                firstCard = singlePlayerState.deck.pop();
+                if (isSpecialCard(firstCard)) {
+                    singlePlayerState.deck.unshift(firstCard);
+                } else break;
+            } while (true);
+
+            singlePlayerState.discardPile = [firstCard];
+            singlePlayerState.currentPlayerIndex = 0;
+            singlePlayerState.direction = 1;
+            singlePlayerState.attackStack = 0;
+            singlePlayerState.attackType = null;
+            singlePlayerState.currentSuit = firstCard.suit;
+            singlePlayerState.skipTurns = 0;
+            trainingTurnCount = 0; // 턴 카운터 리셋
+
+            // 현재 게임 뷰 업데이트 (배틀 모드 아닐 때만 로그용)
+            if (!battleConfig || !battleConfig.active) {
+                updateCurrentGameView();
+            }
+
+            // 게임 루프 시작
+            if (battleConfig && battleConfig.active) {
+                // 배틀은 초고속
+                setTimeout(aiTrainingTurn, 5);
+            } else {
+                if (trainingConfig.speed <= 100) {
+                    aiTrainingTurn();
+                } else {
+                    setTimeout(aiTrainingTurn, trainingConfig.speed);
+                }
+            }
+        }
+
+        function updateCurrentGameView() {
+            const view = document.getElementById('current-game-view');
+            if (!view) return;
+
+            let html = `<div style="text-align:center; color:#888;">게임 #${trainingConfig.currentGame}</div>`;
+            players.forEach((p, i) => {
+                const isCurrent = singlePlayerState.currentPlayerIndex === i;
+                const cardCount = p.hand ? p.hand.length : 0;
+                html += `
+                    <div style="
+                        display:inline-block; 
+                        padding:5px 10px; 
+                        margin:3px; 
+                        border-radius:5px;
+                        background: ${isCurrent ? 'rgba(74,222,128,0.3)' : 'rgba(255,255,255,0.1)'};
+                        border: ${isCurrent ? '2px solid #4ade80' : '1px solid rgba(255,255,255,0.2)'};
+                    ">
+                        ${p.name}: ${cardCount}장
+                        ${p.rank ? `(${p.rank}등)` : ''}
+                    </div>
+                `;
+            });
+            view.innerHTML = html;
+        }
+
+        let trainingTurnCount = 0;
+        const MAX_TURNS_PER_GAME = 500; // 무한 루프 방지
+        const BANKRUPT_LIMIT = 15; // 파산 기준 (온라인/싱글 공통)
+
+        function aiTrainingTurn() {
+            if (!isAITrainingMode) return;
+
+            trainingTurnCount++;
+
+            // 무한 루프 방지: 500턴 넘으면 강제 종료
+            if (trainingTurnCount > MAX_TURNS_PER_GAME) {
+                console.log('Training game force ended - too many turns');
+                endTrainingGame();
+                return;
+            }
+
+            // 스킵 턴 처리
+            while (singlePlayerState.skipTurns > 0) {
+                singlePlayerState.skipTurns--;
+                singlePlayerState.currentPlayerIndex =
+                    (singlePlayerState.currentPlayerIndex + singlePlayerState.direction + players.length) % players.length;
+            }
+
+            const player = players[singlePlayerState.currentPlayerIndex];
+            if (!player || player.isBankrupt || player.rank !== null) {
+                // 다음 턴으로
+                singlePlayerState.currentPlayerIndex =
+                    (singlePlayerState.currentPlayerIndex + singlePlayerState.direction + players.length) % players.length;
+
+                // 게임 종료 체크
+                // 게임 종료 체크
+                const activePlayers = players.filter(p => !p.isBankrupt && p.rank === null);
+
+                if (activePlayers.length <= 1) {
+                    endTrainingGame();
+                    return;
+                }
+
+                setTimeout(aiTrainingTurn, trainingConfig.speed / 2);
+                return;
+            }
+
+            // AI 턴 실행 (학습 버전)
+            executeAITrainingTurn(player);
+        }
+
+        function executeAITrainingTurn(player) {
+            let playable = [];
+            for (let i = 0; i < player.hand.length; i++) {
+                if (canPlayCardSingle(player.hand[i])) {
+                    playable.push({ index: i, card: player.hand[i] });
+                }
+            }
+
+            if (playable.length === 0) {
+                drawCardsForPlayerSingle(player);
+                nextTrainingTurn();
+                return;
+            }
+
+            // === 난이도별 AI 전략 (배틀 모드 지원) ===
+            const difficulty = player.difficulty || 'expert'; // 기본값 Expert
+            let chosenCards = [];
+            let strategyUsed = null;
+
+            if (difficulty === 'beginner') {
+                // 🟢 초급: 완전 랜덤
+                chosenCards = [playable[Math.floor(Math.random() * playable.length)]];
+            } else if (difficulty === 'intermediate') {
+                // 🟡 중급: 스마트 AI
+                chosenCards = selectSmartAI(player, playable);
+            } else if (difficulty === 'advanced') {
+                // 🟠 고급: 카운팅 AI
+                chosenCards = selectCountingAI(player, playable);
+            } else {
+                // 🔴 최고급: 가중치 학습 AI (기존 로직 포함)
+                chosenCards = selectExpertAI(player, playable);
+                strategyUsed = 'expertStrategy'; // 상세 태깅은 생략 (ExpertAI 내부에서 처리 안함)
+            }
+
+            if (chosenCards.length === 0) {
+                chosenCards = [playable[0]];
+            }
+
+            // 전략 사용 기록 (학습용 - 단순화)
+            // 원래 로직은 가중치에 따라 strategyUsed를 기록했으나, 
+            // 여기서는 Expert 모드일 때만 의미가 있음. 
+            // 기존 통계 호환성을 위해 strategyUsed가 있으면 push
+            if (strategyUsed && difficulty === 'expert') {
+                // Expert 내부에서 반환된 cards는 전략 이름을 리턴하지 않으므로
+                // 정확한 통계는 어렵지만, 배틀 모드에서는 승패가 중요하므로 넘어감.
+            }
+
+            if (chosenCards.length === 0) {
+                chosenCards = [playable[0]];
+            }
+
+            if (strategyUsed) {
+                player.strategiesUsed.push(strategyUsed);
+            }
+
+            // 카드 플레이
+            const indices = chosenCards.map(pc => pc.index).sort((a, b) => b - a);
+            const cards = indices.map(i => player.hand[i]);
+            indices.forEach(i => player.hand.splice(i, 1));
+            cards.forEach(card => singlePlayerState.discardPile.push(card));
+
+            const lastCard = cards[cards.length - 1];
+            if (lastCard.suit !== 'black-joker' && lastCard.suit !== 'color-joker') {
+                singlePlayerState.currentSuit = lastCard.suit;
+            }
+
+            // 7카드 무늬 선택
+            if (lastCard.value === '7') {
+                const suits = ['spade', 'heart', 'diamond', 'club'];
+                let bestSuit = suits[0], maxCount = 0;
+                suits.forEach(s => {
+                    const count = player.hand.filter(c => c.suit === s).length;
+                    if (count > maxCount) { maxCount = count; bestSuit = s; }
+                });
+                singlePlayerState.currentSuit = bestSuit;
+            }
+
+            handleSpecialCardsSingle(cards);
+
+            // 승리 체크
+            if (player.hand.length === 0) {
+                const currentRank = players.filter(p => p.rank !== null).length + 1;
+                player.rank = currentRank;
+
+                const activePlayers = players.filter(p => !p.isBankrupt && p.rank === null);
+                if (activePlayers.length <= 1) {
+                    // 승자 판별 (혹은 마지막 1인)
+                    const winner = players.find(p => p.hand.length === 0) || players.find(p => !p.isBankrupt);
+
+                    if (winner) {
+                        if (battleConfig && battleConfig.active) {
+                            if (winner.id === 'ai-p1') battleConfig.wins.p1++;
+                            else battleConfig.wins.p2++;
+                        } else {
+                            // 일반 학습 통계
+                            trainingStats.aiWins[winner.name]++;
+                        }
+                    }
+
+                    // 다음 게임 바로 시작
+                    setTimeout(startNextTrainingGame, 10);
+                    return;
+                }
+            }
+
+            nextTrainingTurn();
+        }
+
+        function nextTrainingTurn() {
+            singlePlayerState.currentPlayerIndex =
+                (singlePlayerState.currentPlayerIndex + singlePlayerState.direction + players.length) % players.length;
+
+            // 빠른 속도에서는 DOM 업데이트 최소화
+            if (trainingConfig.speed === 0) {
+                // Turbo Mode: 0.1% 확률로만 뷰 업데이트 (거의 안 함)
+                if (Math.random() < 0.001) updateCurrentGameView();
+
+                // Stack Overflow 방지: 비동기 루프 (0ms)
+                if (trainingTurnCount % 100 === 0) {
+                    setTimeout(aiTrainingTurn, 0);
+                } else {
+                    aiTrainingTurn();
+                }
+            } else if (trainingConfig.speed <= 100) {
+                // Fast Mode: 10% 확률로 뷰 업데이트
+                if (Math.random() < 0.1) updateCurrentGameView();
+                setTimeout(aiTrainingTurn, 0);
+            } else {
+                // Normal Mode
+                updateCurrentGameView();
+                setTimeout(aiTrainingTurn, trainingConfig.speed);
+            }
+        }
+
+        function endTrainingGame() {
+            trainingStats.gamesPlayed++;
+
+            // 1등 찾기
+            const winner = players.find(p => p.rank === 1);
+
+            // 배틀 모드 처리
+            if (battleConfig && battleConfig.active) {
+                if (winner) {
+                    if (winner.id === 'ai-p1') battleConfig.wins.p1++;
+                    else if (winner.id === 'ai-p2') battleConfig.wins.p2++;
+                } else if (trainingTurnCount >= MAX_TURNS_PER_GAME) {
+                    // 턴 제한 도달 = 무승부 (시스템 안전 장치)
+                    // 판정승 로직 제거 (사용자 요청)
+                    if (battleConfig.wins.draw === undefined) battleConfig.wins.draw = 0;
+                    battleConfig.wins.draw++;
+                    console.log(`⚠️ Game Ended by Turn Limit (${MAX_TURNS_PER_GAME}). Result: DRAW`);
+                } else {
+                    // 그 외 비정상 종료
+                    if (battleConfig.wins.draw === undefined) battleConfig.wins.draw = 0;
+                    battleConfig.wins.draw++;
+                }
+            } else if (winner) {
+                trainingStats.aiWins[winner.name] = (trainingStats.aiWins[winner.name] || 0) + 1;
+
+                // 승자가 사용한 전략들의 성공 횟수 증가
+                winner.strategiesUsed.forEach(strat => {
+                    if (trainingStats.strategySuccess[strat]) {
+                        trainingStats.strategySuccess[strat].wins++;
+                    }
+                });
+            }
+
+            // 모든 플레이어의 전략 사용 횟수 업데이트
+            players.forEach(p => {
+                p.strategiesUsed.forEach(strat => {
+                    if (trainingStats.strategySuccess[strat]) {
+                        trainingStats.strategySuccess[strat].used++;
+                    }
+                });
+            });
+
+            // 가중치 업데이트 (배틀 모드는 제외)
+            if (!battleConfig || !battleConfig.active) {
+                updateAIWeights();
+                updateTrainingMonitor();
+            }
+
+            // 다음 게임 또는 종료
+            setTimeout(startNextTrainingGame, trainingConfig.speed);
+        }
+
+        function updateAIWeights() {
+            // 전략 성공률에 따라 가중치 조정
+            for (let key in trainingStats.strategySuccess) {
+                const s = trainingStats.strategySuccess[key];
+                if (s.used >= 5) {  // 최소 5번 사용시 가중치 조정
+                    const successRate = s.wins / s.used;
+                    const weightKey = key + 'Weight';
+                    // 성공률이 높으면 가중치 증가, 낮으면 감소 (0.5 ~ 2.0 범위)
+                    aiWeights[weightKey] = Math.max(0.5, Math.min(2.0, 0.5 + successRate * 1.5));
+                }
+            }
+            saveAIWeights();
+        }
+
+        function finishAITraining() {
+            isAITrainingMode = false;
+            isSinglePlayer = false;
+
+            const monitor = document.getElementById('training-monitor');
+            if (monitor) {
+                // 결과 표시
+                const resultHtml = `
+                    <div style="text-align:center; margin-top:20px;">
+                        <h2 style="color:#4ade80;">✅ 학습 완료!</h2>
+                        <p>총 ${trainingStats.gamesPlayed}게임 학습 완료</p>
+                        <button class="btn" style="background:linear-gradient(135deg,#fbbf24,#f59e0b);color:#000;margin-top:10px;" onclick="downloadAIWeights()">
+                            📥 가중치 다운로드 (GitHub 업로드용)
+                        </button>
+                        <button class="btn btn-primary" onclick="closeTrainingMonitor()" style="margin-top:10px;">
+                            🏠 로비로 돌아가기
+                        </button>
+                    </div>
+                `;
+                document.getElementById('current-game-view').innerHTML = resultHtml;
+            }
+        }
+
+        function stopAITraining() {
+            isAITrainingMode = false;
+            isSinglePlayer = false;
+
+            // 학습 모드일 때만 저장
+            if (!battleConfig || !battleConfig.active) {
+                // 중단해도 지금까지 학습한 가중치 저장!
+                saveAIWeights();
+
+                // JSON 파일 자동 다운로드
+                downloadAIWeights();
+                console.log('학습 중단 - 가중치 저장 및 다운로드됨:', aiWeights);
+            }
+
+            closeTrainingMonitor();
+        }
+
+        function closeTrainingMonitor() {
+            const monitor = document.getElementById('training-monitor');
+            if (monitor) monitor.remove();
+            document.getElementById('lobby-screen').classList.remove('hidden');
+        }
+
+        function startSinglePlayer() {
+            myNickname = document.getElementById('nickname-input').value.trim() || '플레이어';
+            const aiCount = selectedAICount;
+            aiDifficulty = selectedAIDifficulty;
+
+            // 최고급 난이도 시 학습된 가중치 로드
+            if (aiDifficulty === 'expert') {
+                loadAIWeights();
+            }
+
+            isSinglePlayer = true;
+            myPlayerId = 'human';
+
+            // 플레이어 배열 생성
+            players = [{
+                id: 'human',
+                name: '👤 ' + myNickname,
+                hand: [],
+                isMe: true,
+                isHuman: true,
+                isBankrupt: false,
+                rank: null,
+                slot: 'bottom'
+            }];
+
+            // AI 플레이어 추가
+            const totalPlayers = aiCount + 1;
+            const slots = {
+                2: ['bottom', 'top'],
+                3: ['bottom', 'left', 'top'],
+                4: ['bottom', 'left', 'top', 'right'],
+                5: ['bottom', 'left', 'top-left', 'top-right', 'right'],
+                6: ['bottom', 'left', 'top-left', 'top', 'top-right', 'right']
+            };
+
+            for (let i = 0; i < aiCount; i++) {
+                players.push({
+                    id: 'ai_' + i,
+                    name: AI_NAMES[i],
+                    hand: [],
+                    isMe: false,
+                    isHuman: false,
+                    isBankrupt: false,
+                    rank: null,
+                    slot: slots[totalPlayers][i + 1]
+                });
+            }
+
+            // 덱 생성 및 셔플
+            singlePlayerState.deck = createDeck();
+            shuffle(singlePlayerState.deck);
+            playShuffleSound(); // 셔플 사운드 재생
+
+            // 카드 분배 (5장씩)
+            players.forEach(p => {
+                p.hand = [];
+                for (let i = 0; i < 5; i++) {
+                    p.hand.push(singlePlayerState.deck.pop());
+                }
+            });
+
+            // 첫 카드
+            let firstCard;
+            do {
+                firstCard = singlePlayerState.deck.pop();
+                if (isSpecialCard(firstCard)) {
+                    singlePlayerState.deck.unshift(firstCard);
+                } else {
+                    break;
+                }
+            } while (true);
+
+            singlePlayerState.discardPile = [firstCard];
+            singlePlayerState.currentSuit = firstCard.suit;
+            singlePlayerState.currentPlayerIndex = 0;
+            singlePlayerState.direction = 1;
+            singlePlayerState.attackStack = 0;
+            singlePlayerState.attackType = null;
+            singlePlayerState.skipTurns = 0;
+
+            // gameState 동기화
+            gameState = singlePlayerState;
+
+            showGameScreen();
+            renderSingle();
+            setMessage('게임 시작! 당신의 턴입니다.');
+        }
+
+        // 로비 함수
+        function showJoinForm() {
+            document.getElementById('main-menu').classList.add('hidden');
+            document.getElementById('join-form').classList.remove('hidden');
+        }
+
+        function hideJoinForm() {
+            document.getElementById('join-form').classList.add('hidden');
+            document.getElementById('main-menu').classList.remove('hidden');
+        }
+
+        function createRoom() {
+            myNickname = document.getElementById('nickname-input').value.trim();
+            if (!myNickname) {
+                alert('닉네임을 입력해주세요!');
+                return;
+            }
+
+            if (!firebase.auth().currentUser) {
+                alert('서버 연결 중입니다. 잠시 후 다시 시도해주세요. (인증 대기)');
+                return;
+            }
+
+            myPlayerId = generatePlayerId();
+            currentRoomCode = generateRoomCode();
+            isHost = true;
+
+            roomRef = database.ref('rooms/' + currentRoomCode);
+
+            roomRef.set({
+                host: myPlayerId,
+                status: 'waiting',
+                createdAt: Date.now(),
+                players: {
+                    [myPlayerId]: {
+                        name: myNickname,
+                        connected: true,
+                        joinedAt: Date.now()
+                    }
+                }
+            }).then(() => {
+                showWaitingRoom();
+                listenToRoom();
+                setupDisconnectHandler();
+            }).catch(err => {
+                alert('방 생성 실패: ' + err.message);
+            });
+        }
+
+        function joinRoom() {
+            myNickname = document.getElementById('nickname-input').value.trim();
+            const roomCode = document.getElementById('room-code-input').value.trim().toUpperCase();
+
+            if (!myNickname) {
+                alert('닉네임을 입력해주세요!');
+                return;
+            }
+            if (!roomCode || roomCode.length !== 4) {
+                alert('올바른 4자리 숫자를 입력해주세요!');
+                return;
+            }
+
+            if (!firebase.auth().currentUser) {
+                alert('서버 연결 중입니다. 잠시 후 다시 시도해주세요. (인증 대기)');
+                return;
+            }
+
+            myPlayerId = generatePlayerId();
+            currentRoomCode = roomCode;
+            roomRef = database.ref('rooms/' + currentRoomCode);
+
+            roomRef.once('value').then(snapshot => {
+                if (!snapshot.exists()) {
+                    alert('존재하지 않는 방입니다!');
+                    return;
+                }
+
+                const roomData = snapshot.val();
+                if (roomData.status !== 'waiting') {
+                    alert('이미 게임이 시작된 방입니다!');
+                    return;
+                }
+
+                const playerCount = Object.keys(roomData.players || {}).length;
+                if (playerCount >= 6) {
+                    alert('방이 가득 찼습니다! (최대 6명)');
+                    return;
+                }
+
+                isHost = false;
+                roomRef.child('players/' + myPlayerId).set({
+                    name: myNickname,
+                    connected: true,
+                    joinedAt: Date.now()
+                }).then(() => {
+                    hideJoinForm();
+                    showWaitingRoom();
+                    listenToRoom();
+                    setupDisconnectHandler();
+                });
+            });
+        }
+
+        function showWaitingRoom() {
+            document.getElementById('main-menu').classList.add('hidden');
+            document.getElementById('join-form').classList.add('hidden');
+            document.getElementById('waiting-room').classList.remove('hidden');
+            document.getElementById('room-code-display').textContent = currentRoomCode;
+
+            if (isHost) {
+                document.getElementById('host-controls').classList.remove('hidden');
+            }
+        }
+
+        function setupDisconnectHandler() {
+            // 연결 끊김 시 오프라인 표시
+            roomRef.child('players/' + myPlayerId + '/connected').onDisconnect().set(false);
+
+            // 화면 복귀 시 자동 재연결
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible' && roomRef && myPlayerId) {
+                    roomRef.child('players/' + myPlayerId + '/connected').set(true);
+                }
+            });
+
+            // 포커스 복귀 시에도 재연결 (일부 모바일 브라우저용)
+            window.addEventListener('focus', () => {
+                if (roomRef && myPlayerId) {
+                    roomRef.child('players/' + myPlayerId + '/connected').set(true);
+                }
+            });
+        }
+
+        function listenToRoom() {
+            roomRef.on('value', snapshot => {
+                if (!snapshot.exists()) {
+                    alert('방이 삭제되었습니다!');
+                    location.reload();
+                    return;
+                }
+
+                const roomData = snapshot.val();
+
+                // 게임 시작 확인
+                if ((roomData.status === 'playing' || roomData.status === 'finished') && roomData.gameState) {
+                    gameState = roomData.gameState;
+                    players = [];
+                    const playerOrder = roomData.gameState.playerOrder || [];
+
+                    // 내 위치(인덱스) 먼저 찾기
+                    const myIndex = playerOrder.indexOf(myPlayerId);
+
+                    playerOrder.forEach((pid, idx) => {
+                        const pData = roomData.players[pid];
+                        const handData = roomData.gameState.hands ? roomData.gameState.hands[pid] : [];
+                        players.push({
+                            id: pid,
+                            name: pData.name,
+                            hand: handData || [],
+                            isMe: pid === myPlayerId,
+                            isBankrupt: pData.isBankrupt || false,
+                            rank: pData.rank || null,
+                            slot: getSlotForPlayer(idx, playerOrder.length, myIndex)
+                        });
+                    });
+                    showGameScreen();
+                    render();
+
+                    // 전역 알림 표시 (무늬 변경 등)
+                    if (gameState.lastAction && gameState.lastActionId && gameState.lastActionId !== window.lastActionIdProcessed) {
+                        if (typeof showNotification === 'function') {
+                            showNotification(gameState.lastAction);
+                        }
+                        window.lastActionIdProcessed = gameState.lastActionId;
+                    }
+
+                    // 게임 종료 확인
+                    if (roomData.gameState.status === 'finished' && roomData.gameState.winner) {
+                        showGameResult(roomData.gameState.winner, roomData.players);
+                    }
+                    return;
+                }
+
+                // 대기실 플레이어 목록 업데이트
+                updatePlayerList(roomData);
+            });
+        }
+
+        function updatePlayerList(roomData) {
+            const playerListEl = document.getElementById('player-list');
+            const playersData = roomData.players || {};
+            const hostId = roomData.host;
+
+            let html = '';
+            let connectedCount = 0;
+
+            Object.entries(playersData).forEach(([pid, pData]) => {
+                const isMe = pid === myPlayerId;
+                const isHostPlayer = pid === hostId;
+                const isConnected = pData.connected;
+
+                if (isConnected) connectedCount++;
+
+                html += `
+                    <div class="player-item ${isHostPlayer ? 'host' : ''} ${isMe ? 'me' : ''}">
+                        <span>${pData.name} ${isMe ? '(나)' : ''}</span>
+                        <div class="connection-status ${isConnected ? '' : 'offline'}"></div>
+                    </div>
+                `;
+            });
+
+            playerListEl.innerHTML = html;
+
+            // 시작 버튼 활성화
+            const startBtn = document.getElementById('start-game-btn');
+            if (startBtn) {
+                if (connectedCount >= 2) {
+                    startBtn.disabled = false;
+                    startBtn.textContent = `🎮 게임 시작 (${connectedCount}명)`;
+                } else {
+                    startBtn.disabled = true;
+                    startBtn.textContent = '🎮 게임 시작 (최소 2명 필요)';
+                }
+            }
+        }
+
+        function getSlotForPlayer(index, totalPlayers, myIndex) {
+            // myIndex가 유효하지 않으면 기본값 사용
+            if (myIndex < 0) myIndex = 0;
+            const relativeIndex = (index - myIndex + totalPlayers) % totalPlayers;
+
+            const slots = {
+                2: ['bottom', 'top'],
+                3: ['bottom', 'left', 'top'],
+                4: ['bottom', 'left', 'top', 'right'],
+                5: ['bottom', 'left', 'top-left', 'top-right', 'right'],
+                6: ['bottom', 'left', 'top-left', 'top', 'top-right', 'right']
+            };
+
+            return slots[totalPlayers] ? slots[totalPlayers][relativeIndex] : 'bottom';
+        }
+
+        function leaveRoom() {
+            if (roomRef) {
+                roomRef.child('players/' + myPlayerId).remove();
+                roomRef.off();
+            }
+            location.reload();
+        }
+
+        // 게임 시작 (방장만)
+        function startOnlineGame() {
+            if (!isHost) return;
+
+            roomRef.once('value').then(snapshot => {
+                const roomData = snapshot.val();
+                const playerIds = Object.keys(roomData.players).filter(pid => roomData.players[pid].connected);
+
+                if (playerIds.length < 2) {
+                    alert('최소 2명이 필요합니다!');
+                    return;
+                }
+
+                // 덱 생성 및 셔플
+                const deck = createDeck();
+                shuffle(deck);
+                playShuffleSound(); // 셔플 사운드 재생
+
+                // 카드 분배 (5장씩)
+                const hands = {};
+                playerIds.forEach(pid => {
+                    hands[pid] = [];
+                    for (let i = 0; i < 5; i++) {
+                        hands[pid].push(deck.pop());
+                    }
+                });
+
+                // 첫 카드 (특수 카드 제외)
+                let firstCard;
+                do {
+                    firstCard = deck.pop();
+                    if (isSpecialCard(firstCard)) {
+                        deck.unshift(firstCard);
+                    } else {
+                        break;
+                    }
+                } while (true);
+
+                // 게임 상태 저장
+                roomRef.update({
+                    status: 'playing',
+                    gameState: {
+                        deck: deck,
+                        discardPile: [firstCard],
+                        currentPlayerIndex: 0,
+                        direction: 1,
+                        attackStack: 0,
+                        attackType: null,
+                        currentSuit: firstCard.suit,
+                        skipTurns: 0,
+                        playerOrder: playerIds,
+                        hands: hands
+                    }
+                });
+            });
+        }
+
+        // 게임 재시작 (방장만)
+        function restartGame() {
+            if (!isHost) return;
+
+            roomRef.once('value').then(snapshot => {
+                const roomData = snapshot.val();
+                if (!roomData) return;
+
+                // 연결된 플레이어만 추림
+                const playerIds = Object.keys(roomData.players).filter(pid => roomData.players[pid].connected);
+
+                if (playerIds.length < 2) {
+                    alert('최소 2명이 필요합니다!');
+                    return;
+                }
+
+                // 승자 확인 (이전 게임 결과)
+                const prevWinnerId = roomData.gameState ? roomData.gameState.winner : null;
+                let startPlayerIndex = 0;
+
+                // 승자가 존재하고 여전히 방에 있다면 그 사람부터 시작
+                if (prevWinnerId && playerIds.includes(prevWinnerId)) {
+                    startPlayerIndex = playerIds.indexOf(prevWinnerId);
+                }
+
+                // 덱 생성 및 셔플
+                const deck = createDeck();
+                shuffle(deck);
+                playShuffleSound();
+
+                // 카드 분배 (5장씩)
+                const hands = {};
+                playerIds.forEach(pid => {
+                    hands[pid] = [];
+                    for (let i = 0; i < 5; i++) {
+                        hands[pid].push(deck.pop());
+                    }
+                });
+
+                // 첫 카드
+                let firstCard;
+                do {
+                    firstCard = deck.pop();
+                    if (isSpecialCard(firstCard)) {
+                        deck.unshift(firstCard);
+                    } else {
+                        break;
+                    }
+                } while (true);
+
+                // 업데이트 데이터 구성
+                const updates = {};
+
+                // 1. 게임 상태 초기화
+                updates['status'] = 'playing';
+                updates['gameState'] = {
+                    deck: deck,
+                    discardPile: [firstCard],
+                    currentPlayerIndex: startPlayerIndex, // 승자부터 시작
+                    direction: 1,
+                    attackStack: 0,
+                    attackType: null,
+                    currentSuit: firstCard.suit,
+                    skipTurns: 0,
+                    playerOrder: playerIds,
+                    hands: hands,
+                    prevWinner: prevWinnerId // 디버깅용
+                };
+
+                // 2. 플레이어 상태 초기화 (파산, 등수 제거)
+                playerIds.forEach(pid => {
+                    updates[`players/${pid}/isBankrupt`] = null;
+                    updates[`players/${pid}/rank`] = null;
+                });
+
+                roomRef.update(updates).catch(err => alert('재시작 오류: ' + err.message));
+            });
+        }
+
+        function createDeck() {
+            const suits = ['spade', 'heart', 'diamond', 'club'];
+            const values = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+            const deck = [];
+
+            for (let suit of suits) {
+                for (let value of values) {
+                    deck.push({ suit, value });
+                }
+            }
+            deck.push({ suit: 'black-joker', value: 'JOKER' });
+            deck.push({ suit: 'color-joker', value: 'JOKER' });
+
+            return deck;
+        }
+
+        function shuffle(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+        }
+
+        function isSpecialCard(card) {
+            return card.value === '2' || card.value === 'A' ||
+                card.value === 'J' || card.value === 'Q' || card.value === 'K' ||
+                card.suit === 'black-joker' || card.suit === 'color-joker';
+        }
+
+        function showGameScreen() {
+            document.getElementById('lobby-screen').classList.add('hidden');
+            document.getElementById('game-screen').classList.remove('hidden');
+        }
+
+        // 게임 렌더링
+        function render() {
+            if (!gameState) return;
+
+            document.getElementById('direction').textContent = gameState.direction === 1 ? '⟳ 시계' : '⟲ 반시계';
+            document.getElementById('deck-count').textContent = `남은 카드 수: ${gameState.deck.length}`;
+
+            // 슬롯 초기화
+            ['top', 'left', 'right', 'bottom', 'top-left', 'top-right'].forEach(slot => {
+                const el = document.getElementById('slot-' + slot);
+                if (el) el.innerHTML = '';
+            });
+
+            // 현재 턴 플레이어
+            const currentPlayer = players[gameState.currentPlayerIndex];
+            const isMyTurn = currentPlayer && currentPlayer.isMe;
+
+            document.getElementById('turn-text').textContent = currentPlayer ?
+                `${currentPlayer.name}의 턴` : '';
+
+            // 플레이어 렌더링
+            players.forEach((p, idx) => {
+                const slotEl = document.getElementById('slot-' + p.slot);
+                if (!slotEl) return;
+
+                const isCurrent = gameState.currentPlayerIndex === idx;
+
+                if (p.isMe) {
+                    // 내 카드 (앞면) - 라벨을 녹색 테두리 밖으로 이동
+                    slotEl.innerHTML = `
+                        <div class="player-area ${isCurrent ? 'current-turn' : ''}">
+                            <div class="cards-row" style="${p.hand.length > 7 ? 'flex-wrap:wrap;justify-content:center;height:auto;' : ''}">
+                                ${p.hand.map((card, i) => {
+                        const playable = isMyTurn && canPlayCard(card);
+                        const selected = selectedCards.includes(i);
+                        const isNormalSuit = ['spade', 'heart', 'diamond', 'club'].includes(card.suit);
+                        const valueClass = isNormalSuit ? `val-${card.value}` : '';
+                        return `
+                                        <div class="card ${card.suit} ${valueClass} ${playable ? 'playable' : ''} ${selected ? 'selected' : ''}"
+                                             onclick="toggleCardSelection(${i})"
+                                             style="${p.hand.length > 7 ? 'margin-bottom:-40px;' : ''}">
+                                        </div>
+                                    `;
+                    }).join('')}
+                            </div>
+                        </div>
+                            ${p.name} (나)
+                            <span class="card-count ${p.hand.length === 1 ? 'warning' : ''}">${p.hand.length}장</span>
+                        </div>
+                    `;
+                } else {
+                    // 상대 카드 (뒷면)
+                    slotEl.innerHTML = `
+                        <div class="player-area opponent-area ${isCurrent ? 'current-turn' : ''}">
+                            <div class="player-label">
+                                ${p.name}
+                                <span class="card-count ${p.hand.length === 1 ? 'warning' : ''}">${p.hand.length}장</span>
+                            </div>
+                            <div class="cards-row">
+                                ${p.hand.map(() => `<div class="card card-back opponent-card"></div>`).join('')}
+                            </div>
+                        </div>
+                    `;
+                }
+            });
+
+            // 버린 카드 표시 (최근 3장만)
+            const discardEl = document.getElementById('discard-cards');
+            const discardCards = gameState.discardPile.slice(-3);
+            discardEl.innerHTML = discardCards.map((card, i) => {
+                const isTop = i === discardCards.length - 1;
+
+                let valueClass = `val-${card.value}`;
+                if (card.symbol) valueClass += ` ${card.symbol}`;
+
+                return `
+                    <div class="card ${card.suit} ${valueClass}"
+                         style="width:60px;height:85px;margin-left:${i === 0 ? 0 : -45}px;position:relative;z-index:${i + 10};box-shadow:-2px 0 5px rgba(0,0,0,0.3);">
+                    </div>
+                `;
+            }).join('');
+
+            // 덱 하이라이트
+            const deckEl = document.querySelector('.deck');
+            if (deckEl) deckEl.classList.remove('highlight');
+
+            // 덱 이미지 강제 적용 (CSS 우선순위 문제 해결)
+            const deckCardBack = document.querySelector('.deck .card-back');
+            if (deckCardBack) {
+                deckCardBack.style.position = 'absolute';
+                deckCardBack.style.width = '100%';
+                deckCardBack.style.height = '100%';
+                deckCardBack.style.background = "url('cards/card_back_custom.jpg?v=1') center/cover no-repeat";
+                deckCardBack.style.borderRadius = "8px";
+            }
+
+            if (currentPlayer && currentPlayer.isMe) {
+                const myHandInfo = players.find(p => p.isMe);
+                if (myHandInfo && myHandInfo.hand) {
+                    const hasPlayable = myHandInfo.hand.some(card => canPlayCard(card));
+                    if (!hasPlayable && deckEl) {
+                        deckEl.classList.add('highlight');
+                    }
+                }
+            }
+
+            // 액션 버튼
+            document.getElementById('action-buttons').style.display = selectedCards.length > 0 ? 'flex' : 'none';
+
+            // 메시지
+            if (gameState.attackStack > 0 && isMyTurn) {
+                setMessage(`⚔️ ${gameState.attackStack}장 공격!`, 'attack');
+            } else if (isMyTurn) {
+                setMessage('당신의 턴입니다');
+            } else {
+                const currentP = players[gameState.currentPlayerIndex];
+                setMessage(`${currentP ? currentP.name : ''}의 턴...`);
+            }
+
+            // 내 턴으로 바뀌었을 때 알림음 재생
+            if (isMyTurn && lastTurnIndex !== gameState.currentPlayerIndex) {
+                playTurnSound();
+            }
+            lastTurnIndex = gameState.currentPlayerIndex;
+        }
+
+        function setMessage(text, type = '') {
+            const msgBox = document.getElementById('message');
+            msgBox.textContent = text;
+            msgBox.className = 'message-box' + (type ? ' ' + type : '');
+        }
+
+        function showGameResult(winnerId, playersData) {
+            const winnerData = playersData[winnerId];
+            const winnerName = winnerData ? winnerData.name : '승자';
+            const isMe = winnerId === myPlayerId;
+
+            // 승패 사운드 재생
+            if (!isMe) {
+                playGameOverSound();
+            }
+
+            let resultHtml = `
+                <div style="text-align:center;margin-bottom:20px;">
+                    <h2>🏆 게임 종료!</h2>
+                    <div style="font-size:1.5rem;margin:15px 0;color:#fbbf24;">
+                        ${isMe ? '🎉승리했습니다🥳' : '패배하였습니다...😢'}
+                    </div>
+                </div>
+                ${!isHost ? `
+                <button class="btn" style="width:100%;margin-top:15px;background-color:#4b5563;cursor:default;" disabled>
+                    ⏳ 방장의 재시작을 기다리는 중...
+                </button>
+                ` : ''}
+                <button class="btn btn-primary" style="width:100%;margin-top:10px;background-color:#6b7280;" onclick="location.reload()">
+                    🚪 대기실로 나가기
+                </button>
+                ${isHost ? `
+                <button class="btn btn-primary" style="width:100%;margin-top:10px;" onclick="restartGame()">
+                    🔄 게임 재시작 (승자 선)
+                </button>
+                ` : ''}
+            `;
+
+            document.getElementById('message').innerHTML = resultHtml;
+            document.getElementById('message').style.minWidth = '280px';
+            document.getElementById('action-buttons').style.display = 'none';
+        }
+
+        function canPlayCard(card) {
+            const currentPlayer = players[gameState.currentPlayerIndex];
+            if (!currentPlayer || !currentPlayer.isMe) return false;
+
+            if (gameState.attackStack > 0) {
+                return canDefendWith(card);
+            }
+
+            const topCard = gameState.discardPile[gameState.discardPile.length - 1];
+
+            // 조커 공격 피해 후 아무 카드나 낼 수 있음
+            if (gameState.currentSuit === 'any') return true;
+
+            if (card.suit === 'black-joker' || card.suit === 'color-joker') return true;
+            if (card.suit === gameState.currentSuit) return true;
+            if (card.value === topCard.value) return true;
+
+            return false;
+        }
+
+        function canDefendWith(card) {
+            const attackType = gameState.attackType;
+            if (!attackType) return true;
+
+            if (attackType === '2') {
+                if (card.value === '2') return true;
+                if (card.value === 'A' && card.suit === gameState.currentSuit) return true;
+                if (card.suit === 'black-joker' || card.suit === 'color-joker') return true;
+                return false;
+            }
+            if (attackType === 'A') {
+                if (card.value === 'A') return true;
+                if (card.suit === 'black-joker' || card.suit === 'color-joker') return true;
+                return false;
+            }
+            if (attackType === 'black-joker') {
+                if (card.value === 'A' && card.suit === 'spade') return true;
+                if (card.suit === 'black-joker' || card.suit === 'color-joker') return true;
+                return false;
+            }
+            if (attackType === 'color-joker') {
+                if (card.value === 'A' && card.suit === 'spade') return true;
+                if (card.suit === 'black-joker' || card.suit === 'color-joker') return true;
+                return false;
+            }
+            return false;
+        }
+
+        function toggleCardSelection(index) {
+            const currentPlayer = players[gameState.currentPlayerIndex];
+            if (!currentPlayer || !currentPlayer.isMe) return;
+
+            const card = currentPlayer.hand[index];
+
+            const idx = selectedCards.indexOf(index);
+            if (idx > -1) {
+                // 이미 선택된 카드 해제
+                selectedCards.splice(idx, 1);
+            } else {
+                if (selectedCards.length > 0) {
+                    // 이미 선택된 카드가 있으면 같은 숫자만 허용
+                    const firstCard = currentPlayer.hand[selectedCards[0]];
+                    if (card.value !== firstCard.value) {
+                        alert('같은 숫자의 카드만 함께 낼 수 있습니다!');
+                        return;
+                    }
+                    selectedCards.push(index);
+                } else {
+                    // 첫 번째 카드는 플레이 가능해야 함
+                    if (!canPlayCard(card)) return;
+                    selectedCards.push(index);
+                }
+            }
+            render();
+        }
+
+        function clearSelection() {
+            selectedCards = [];
+            if (isSinglePlayer) {
+                renderSingle();
+            } else {
+                render();
+            }
+        }
+
+        // 온라인 무늬 선택
+
+        function selectSuitOnline(suit) {
+            document.getElementById('suit-selector').style.display = 'none';
+
+            if (window.pendingUpdate) {
+                const { newHand, newDiscardPile, newDeck, newAttackStack, newAttackType,
+                    newSkipTurns, newDirection, nextPlayerIndex } = window.pendingUpdate;
+
+                // 색상 적용된 알림 메시지 생성
+                const suitColors = { 'spade': '#000', 'heart': '#e11d48', 'diamond': '#e11d48', 'club': '#000' };
+                const suitNameText = { 'spade': '♠ 스페이드', 'heart': '♥ 하트', 'diamond': '♦ 다이아몬드', 'club': '♣ 클로버' };
+                const coloredSuit = `<span style="color:${suitColors[suit]};background:white;padding:2px 6px;border-radius:4px;">${suitNameText[suit]}</span>`;
+                const actionMsg = `${myNickname}님이 문양을 ${coloredSuit} (으)로 바꿨습니다!`;
+
+                updateGameState({
+                    deck: newDeck,
+                    discardPile: newDiscardPile,
+                    currentPlayerIndex: nextPlayerIndex,
+                    direction: newDirection,
+                    attackStack: newAttackStack,
+                    attackType: newAttackType,
+                    currentSuit: suit,
+                    skipTurns: 0,
+                    [`hands/${myPlayerId}`]: newHand,
+                    lastAction: actionMsg,
+                    lastActionId: Date.now()
+                });
+
+                window.pendingUpdate = null;
+            }
+        }
+
+        function drawCardOnline() {
+            const currentPlayer = players[gameState.currentPlayerIndex];
+            if (!currentPlayer || !currentPlayer.isMe) {
+                alert('당신의 턴이 아닙니다!');
+                return;
+            }
+
+            const myPlayer = players.find(p => p.isMe);
+            if (!myPlayer) return;
+
+            const cardsToDraw = gameState.attackStack > 0 ? gameState.attackStack : 1;
+            const newDeck = [...gameState.deck];
+            const newHand = [...myPlayer.hand];
+
+            for (let i = 0; i < cardsToDraw; i++) {
+                if (newDeck.length === 0) {
+                    // 덱 리셔플
+                    const topCard = gameState.discardPile[gameState.discardPile.length - 1];
+                    const reshuffled = gameState.discardPile.slice(0, -1);
+                    shuffle(reshuffled);
+                    newDeck.push(...reshuffled);
+                }
+                if (newDeck.length > 0) {
+                    newHand.push(newDeck.pop());
+                    playCardDrawSound(); // 소리 추가 (온라인)
+                }
+            }
+
+            // 다음 턴
+            let nextPlayerIndex = (gameState.currentPlayerIndex + gameState.direction + players.length) % players.length;
+
+            // 조커 공격 후 카드 먹으면 아무 카드나 낼 수 있음
+            const wasJokerAttack = gameState.attackType === 'black-joker' || gameState.attackType === 'color-joker';
+
+            // 파산 체크 (15장 초과)
+            const nextSuit = wasJokerAttack ? 'any' : gameState.currentSuit;
+            let isBankrupt = false;
+            let rank = null;
+            let winner = null;
+
+            if (newHand.length > 15) {
+                isBankrupt = true;
+                const activePlayers = players.filter(p => !p.isBankrupt && p.rank === null);
+                rank = activePlayers.length;
+                if (activePlayers.length - 1 === 1) {
+                    const survivor = activePlayers.find(p => p.id !== myPlayerId);
+                    if (survivor) winner = survivor.id;
+                }
+                alert('카드가 15장을 초과하여 파산했습니다! 😱');
+            }
+
+            const updates = {
+                deck: newDeck,
+                currentPlayerIndex: nextPlayerIndex,
+                attackStack: 0,
+                attackType: null,
+                currentSuit: nextSuit,
+                skipTurns: 0,
+                [`hands/${myPlayerId}`]: newHand
+            };
+
+            if (isBankrupt) {
+                updates[`players/${myPlayerId}/isBankrupt`] = true;
+                updates[`players/${myPlayerId}/rank`] = rank;
+            }
+            if (winner) {
+                updates.status = 'finished';
+                updates.winner = winner;
+            }
+
+            updateGameState(updates);
+        }
+
+        function updateGameState(updates) {
+            const gameStateRef = roomRef.child('gameState');
+            gameStateRef.update(updates);
+        }
+
+        // ==================== 싱글 플레이어 전용 함수들 ====================
+
+        function renderSingle() {
+            if (!isSinglePlayer) return render();
+
+            document.getElementById('direction').textContent = singlePlayerState.direction === 1 ? '⟳ 시계' : '⟲ 반시계';
+            document.getElementById('deck-count').textContent = `남은 카드 수: ${singlePlayerState.deck.length}`;
+
+            // 슬롯 초기화
+            ['top', 'left', 'right', 'bottom', 'top-left', 'top-right'].forEach(slot => {
+                const el = document.getElementById('slot-' + slot);
+                if (el) el.innerHTML = '';
+            });
+
+            const currentPlayer = players[singlePlayerState.currentPlayerIndex];
+            document.getElementById('turn-text').textContent = currentPlayer ? `${currentPlayer.name}의 턴` : '';
+
+            // 플레이어 렌더링
+            players.forEach((p, idx) => {
+                const slotEl = document.getElementById('slot-' + p.slot);
+                if (!slotEl) return;
+
+                const isCurrent = singlePlayerState.currentPlayerIndex === idx;
+
+                if (p.isHuman) {
+                    // 내 카드 (앞면) - 라벨을 녹색 테두리 밖으로 이동
+                    slotEl.innerHTML = `
+                        <div class="player-area ${isCurrent ? 'current-turn' : ''} ${p.isBankrupt ? 'bankrupt' : ''}">
+                            <div class="cards-row">
+                                ${p.rank ? '' : p.hand.map((card, i) => {
+                        const playable = isCurrent && canPlayCardSingle(card);
+                        const selected = selectedCards.includes(i);
+                        const isNormalSuit = ['spade', 'heart', 'diamond', 'club'].includes(card.suit);
+                        const valueClass = isNormalSuit ? `val-${card.value}` : '';
+                        return `
+                                        <div class="card ${card.suit} ${valueClass} ${playable ? 'playable' : ''} ${selected ? 'selected' : ''}"
+                                             onclick="toggleCardSelectionSingle(${i})">
+                                        </div>
+                                    `;
+                    }).join('')}
+                            </div>
+                        </div>
+                        <div class="player-label" style="margin-top:15px;text-align:center;">
+                            ${p.name}
+                            <span class="card-count ${p.hand.length === 1 ? 'warning' : ''}">${p.hand.length}장</span>
+                            ${p.isBankrupt ? '<span style="background:#ef4444;padding:2px 6px;border-radius:5px;font-size:0.8rem;">파산</span>' : ''}
+                            ${p.rank ? `<span style="background:#4ade80;padding:2px 6px;border-radius:5px;font-size:0.8rem;">${p.rank}등</span>` : ''}
+                        </div>
+                    `;
+                } else {
+                    // AI 카드 (뒷면)
+                    slotEl.innerHTML = `
+                        <div class="player-area opponent-area ${isCurrent ? 'current-turn' : ''} ${p.isBankrupt ? 'bankrupt' : ''}">
+                            <!-- 등수/파산 배지 상단으로 이동 -->
+                            <div style="position:absolute; top:-15px; left:50%; transform:translateX(-50%); white-space:nowrap; z-index:5;">
+                                ${p.isBankrupt ? '<span style="background:#ef4444;padding:4px 8px;border-radius:15px;font-size:0.85rem;box-shadow:0 2px 5px rgba(0,0,0,0.3);">파산</span>' : ''}
+                                ${p.rank ? `<span style="background:#4ade80;padding:4px 8px;border-radius:15px;font-size:0.85rem;box-shadow:0 2px 5px rgba(0,0,0,0.3);color:#000;font-weight:bold;">${p.rank}등</span>` : ''}
+                            </div>
+                            
+                            <div class="player-label">
+                                ${p.name}
+                                <span class="card-count ${p.hand.length === 1 ? 'warning' : ''}">${p.hand.length}장</span>
+                            </div>
+                            <div class="cards-row">
+                                ${p.rank ? '' : p.hand.map(() => `<div class="card card-back opponent-card"></div>`).join('')}
+                            </div>
+                            </div>
+                        </div>
+                    `;
+                }
+            });
+
+            // 버린 카드 더미
+            const discardEl = document.getElementById('discard-cards');
+            const topCards = singlePlayerState.discardPile.slice(-3);
+            discardEl.innerHTML = topCards.map((card, idx) => {
+                const isTop = idx === topCards.length - 1;
+                const isNormalSuit = ['spade', 'heart', 'diamond', 'club'].includes(card.suit);
+                const valueClass = isNormalSuit ? `val-${card.value}` : '';
+                const opacity = '1'; // 투명도 제거
+                return `
+                    <div class="card ${card.suit} ${valueClass}"
+                         style="width:${isTop ? 60 : 45}px;height:${isTop ? 85 : 65}px;opacity:${opacity};cursor:default;position:relative;z-index:${idx + 10};">
+                    </div>
+                `;
+            }).join('');
+
+            document.getElementById('action-buttons').style.display = selectedCards.length > 0 ? 'flex' : 'none';
+
+            // 낼 카드가 없으면 덱 하이라이트
+            const deckEl = document.querySelector('.deck');
+            if (deckEl) deckEl.classList.remove('highlight');
+
+            const currentP = players[singlePlayerState.currentPlayerIndex];
+            if (currentP && currentP.isHuman) {
+                const hasPlayable = currentP.hand.some(card => canPlayCardSingle(card));
+                if (!hasPlayable && deckEl) {
+                    deckEl.classList.add('highlight');
+                }
+            }
+        }
+
+        function canPlayCardSingle(card) {
+            if (singlePlayerState.attackStack > 0) {
+                return canDefendWithSingle(card);
+            }
+            const topCard = singlePlayerState.discardPile[singlePlayerState.discardPile.length - 1];
+
+            // 조커 공격 피해 후 아무 카드나 낼 수 있음
+            if (singlePlayerState.currentSuit === 'any') return true;
+
+            if (card.suit === 'black-joker' || card.suit === 'color-joker') return true;
+            if (card.suit === singlePlayerState.currentSuit) return true;
+            if (card.value === topCard.value) return true;
+            return false;
+        }
+
+        function canDefendWithSingle(card) {
+            const attackType = singlePlayerState.attackType;
+            if (!attackType) return true;
+
+            if (attackType === '2') {
+                if (card.value === '2') return true;
+                if (card.value === 'A' && card.suit === singlePlayerState.currentSuit) return true;
+                if (card.suit === 'black-joker' || card.suit === 'color-joker') return true;
+                return false;
+            }
+            if (attackType === 'A') {
+                if (card.value === 'A') return true;
+                if (card.suit === 'black-joker' || card.suit === 'color-joker') return true;
+                return false;
+            }
+            if (attackType === 'black-joker' || attackType === 'color-joker') {
+                if (card.value === 'A' && card.suit === 'spade') return true;
+                if (card.suit === 'black-joker' || card.suit === 'color-joker') return true;
+                return false;
+            }
+            return false;
+        }
+
+        function toggleCardSelectionSingle(index) {
+            const currentPlayer = players[singlePlayerState.currentPlayerIndex];
+            if (!currentPlayer || !currentPlayer.isHuman) return;
+
+            const card = currentPlayer.hand[index];
+
+            const idx = selectedCards.indexOf(index);
+            if (idx > -1) {
+                // 이미 선택된 카드 해제
+                selectedCards.splice(idx, 1);
+            } else {
+                if (selectedCards.length > 0) {
+                    // 이미 선택된 카드가 있으면 같은 숫자만 허용
+                    const firstCard = currentPlayer.hand[selectedCards[0]];
+                    if (card.value !== firstCard.value) {
+                        alert('같은 숫자의 카드만 함께 낼 수 있습니다!');
+                        return;
+                    }
+                    selectedCards.push(index);
+                } else {
+                    // 첫 번째 카드는 플레이 가능해야 함
+                    if (!canPlayCardSingle(card)) return;
+                    selectedCards.push(index);
+                }
+            }
+            renderSingle();
+        }
+
+        function playSelectedCardsOnline() {
+            if (isSinglePlayer) {
+                playSelectedCardsSingle();
+            } else {
+                playSelectedCardsOnlineOriginal();
+            }
+        }
+
+        function playSelectedCardsSingle() {
+            if (selectedCards.length === 0) return;
+
+            const player = players.find(p => p.isHuman);
+            const cards = selectedCards.map(i => player.hand[i]);
+
+            selectedCards.sort((a, b) => b - a).forEach(i => player.hand.splice(i, 1));
+            cards.forEach(card => singlePlayerState.discardPile.push(card));
+            playCardPlaySound(); // 소리 추가 (싱글 내부)
+
+            const lastCard = cards[cards.length - 1];
+            if (lastCard.suit !== 'black-joker' && lastCard.suit !== 'color-joker') {
+                singlePlayerState.currentSuit = lastCard.suit;
+            }
+
+            handleSpecialCardsSingle(cards);
+            selectedCards = [];
+
+            if (player.hand.length === 0) {
+                const currentRank = players.filter(p => p.rank !== null).length + 1;
+                player.rank = currentRank;
+                setMessage(`🎉 ${player.name}님이 ${currentRank}등으로 탈출!`);
+                renderSingle();
+                if (isGameOverSingle()) {
+                    setTimeout(endGameSingle, 1500);
+                } else {
+                    setTimeout(nextTurnSingle, 1500);
+                }
+                return;
+            }
+
+            if (cards[0].value === '7' && cards[0].suit !== 'black-joker' && cards[0].suit !== 'color-joker') {
+                document.getElementById('suit-selector').style.display = 'flex';
+                return;
+            }
+
+            // 특수 카드(공격/방어/스킵) 사용 시 메시지 확인을 위해 딜레이 추가
+            const isSpecial = ['A', '2', 'K', 'Q', 'J'].includes(cards[0].value) ||
+                cards[0].suit.includes('joker');
+
+            if (isSpecial) {
+                setTimeout(nextTurnSingle, 2000);
+            } else {
+                nextTurnSingle();
+            }
+        }
+
+        function handleSpecialCardsSingle(cards) {
+            const value = cards[0].value;
+            const count = cards.length;
+
+            // 조커 감지 (온라인과 동일하게 some() 사용)
+            const hasBlackJoker = cards.some(c => c.suit === 'black-joker');
+            const hasColorJoker = cards.some(c => c.suit === 'color-joker');
+
+            if (value === '2') {
+                console.log(`💥 Special Card '2' detected! Stack += ${2 * count}`);
+                singlePlayerState.attackStack += 2 * count;
+                singlePlayerState.attackType = '2';
+                setMessage(`⚔️ +${2 * count}장! (누적: ${singlePlayerState.attackStack}장)`, 'attack');
+            } else if (value === 'A') {
+                console.log(`💥 Special Card 'A' detected! Stack += ${3 * count}`);
+                singlePlayerState.attackStack += 3 * count;
+                singlePlayerState.attackType = 'A';
+                setMessage(`⚔️ +${3 * count}장! (누적: ${singlePlayerState.attackStack}장)`, 'attack');
+            } else if (hasBlackJoker) {
+                console.log(`💥 Special Card 'Black Joker' detected! Stack += ${5 * count}`);
+                singlePlayerState.attackStack += 5 * count;
+                singlePlayerState.attackType = 'black-joker';
+                setMessage(`🖤 +${5 * count}장!`, 'attack');
+            } else if (hasColorJoker) {
+                console.log(`💥 Special Card 'Color Joker' detected! Stack += ${7 * count}`);
+                singlePlayerState.attackStack += 7 * count;
+                singlePlayerState.attackType = 'color-joker';
+                setMessage(`🌈 +${7 * count}장!`, 'attack');
+            } else if (value === 'K') {
+                const activeCount = players.filter(p => !p.isBankrupt && p.rank === null).length;
+                let kSkips = 0;
+
+                if (activeCount <= 2) {
+                    // 2인: 짝수 장(내 턴), 홀수 장(상대 턴)
+                    kSkips = (count * 2);
+                    if (count % 2 === 0) kSkips -= 1;
+                } else {
+                    // 3인 이상: 1장당 3칸 이동 (2명 건너뛰기)
+                    // 기본 1칸 + 스킵 (count*3 - 1)
+                    kSkips = (count * 3) - 1;
+                }
+
+                singlePlayerState.skipTurns += kSkips;
+                singlePlayerState.attackStack = 0;
+                singlePlayerState.attackType = null;
+                setMessage(`👑 ${kSkips}턴 스킵!`);
+            } else if (value === 'Q') {
+                const activeCount = players.filter(p => !p.isBankrupt && p.rank === null).length;
+                if (activeCount <= 2) {
+                    singlePlayerState.skipTurns += 1 * count;
+                    setMessage(`👸 ${count}턴 스킵!`);
+                } else if (count % 2 === 1) {
+                    singlePlayerState.direction *= -1;
+                    setMessage(`👸 방향 전환! ${singlePlayerState.direction === 1 ? '⟳' : '⟲'}`);
+                }
+                singlePlayerState.attackStack = 0;
+                singlePlayerState.attackType = null;
+            } else if (value === 'J') {
+                const activeCount = players.filter(p => !p.isBankrupt && p.rank === null).length;
+                let jSkips = 0;
+
+                if (activeCount <= 2) {
+                    jSkips = count; // 2인은 1장당 1스킵 (기존 유지)
+                } else {
+                    // 3인 이상: 1장당 2칸 이동 (1명 건너뛰기)
+                    // 기본 1칸 + 스킵 (count*2 - 1)
+                    jSkips = (count * 2) - 1;
+                }
+
+                singlePlayerState.skipTurns += jSkips;
+                singlePlayerState.attackStack = 0;
+                singlePlayerState.attackType = null;
+                setMessage(`🎭 ${jSkips}턴 스킵!`);
+            } else {
+                // 일반 카드도 공격 초기화
+                singlePlayerState.attackStack = 0;
+                singlePlayerState.attackType = null;
+            }
+        }
+
+        function selectSuitOnline(suit) {
+            if (isSinglePlayer) {
+                singlePlayerState.currentSuit = suit;
+                document.getElementById('suit-selector').style.display = 'none';
+
+                // 무늬 변경 알림 팝업 (색상 적용)
+                const suitColors = { 'spade': '#000', 'heart': '#e11d48', 'diamond': '#e11d48', 'club': '#000' };
+                const suitNameText = { 'spade': '♠ 스페이드', 'heart': '♥ 하트', 'diamond': '♦ 다이아몬드', 'club': '♣ 클로버' };
+                const coloredSuit = `<span style="color:${suitColors[suit]};background:white;padding:2px 6px;border-radius:4px;">${suitNameText[suit]}</span>`;
+                const humanPlayer = players.find(p => p.isHuman);
+                const playerName = humanPlayer ? humanPlayer.name : '플레이어';
+                showNotification(`${playerName}님이 문양을 ${coloredSuit} (으)로 바꿨습니다!`);
+                playSuitChangeSound(); // 소리 추가
+
+                setMessage(`♻️ ${suitSymbols[suit]} 선택!`);
+
+                // 7카드로 마지막 카드를 냈을 때 승리 체크 (온라인과 동일)
+                if (humanPlayer && humanPlayer.hand.length === 0) {
+                    const currentRank = players.filter(p => p.rank !== null).length + 1;
+                    humanPlayer.rank = currentRank;
+                    setMessage(`🎉 ${humanPlayer.name}님이 ${currentRank}등으로 탈출!`);
+                    renderSingle();
+                    if (isGameOverSingle()) {
+                        setTimeout(endGameSingle, 1500);
+                    } else {
+                        setTimeout(nextTurnSingle, 1500);
+                    }
+                    return;
+                }
+
+                nextTurnSingle();
+            } else {
+                selectSuitOnlineOriginal(suit);
+            }
+        }
+
+        function drawCardOnline() {
+            if (isSinglePlayer) {
+                drawCardSingle();
+            } else {
+                drawCardOnlineOriginal();
+            }
+        }
+
+        function drawCardSingle() {
+            const player = players.find(p => p.isHuman);
+            if (!player || player.isBankrupt) return;
+            if (singlePlayerState.currentPlayerIndex !== players.indexOf(player)) {
+                alert('당신의 턴이 아닙니다!');
+                return;
+            }
+            drawCardsForPlayerSingle(player);
+            nextTurnSingle();
+        }
+
+        function drawCardsForPlayerSingle(player) {
+            const count = singlePlayerState.attackStack > 0 ? singlePlayerState.attackStack : 1;
+
+            for (let i = 0; i < count; i++) {
+                if (singlePlayerState.deck.length === 0) reshuffleDeckSingle();
+                if (singlePlayerState.deck.length > 0) {
+                    player.hand.push(singlePlayerState.deck.pop());
+                    if (player.isHuman) playCardDrawSound(); // 소리 추가
+                }
+            }
+
+            if (singlePlayerState.attackStack > 0) {
+                // 조커 공격 후 카드를 먹으면 다음 사람은 아무 카드나 낼 수 있음
+                const wasJokerAttack = singlePlayerState.attackType === 'black-joker' || singlePlayerState.attackType === 'color-joker';
+                if (wasJokerAttack) {
+                    singlePlayerState.currentSuit = 'any';
+                }
+                setMessage(`💥 ${player.name} ${singlePlayerState.attackStack}장 뽑음!`);
+                singlePlayerState.attackStack = 0;
+                singlePlayerState.attackType = null;
+            } else {
+                setMessage(`📥 ${player.name} 1장 뽑음`);
+            }
+
+            if (player.hand.length > BANKRUPT_LIMIT) {
+                player.isBankrupt = true;
+                singlePlayerState.deck.push(...player.hand);
+                player.hand = [];
+                shuffle(singlePlayerState.deck);
+                setMessage(`💀 ${player.name} 파산!`, 'attack');
+            }
+        }
+
+        function reshuffleDeckSingle() {
+            if (singlePlayerState.discardPile.length <= 1) return;
+            const topCard = singlePlayerState.discardPile.pop();
+            shuffle(singlePlayerState.discardPile);
+            singlePlayerState.deck.push(...singlePlayerState.discardPile);
+            singlePlayerState.discardPile = [topCard];
+        }
+
+        function isGameOverSingle() {
+            const remaining = players.filter(p => !p.isBankrupt && p.rank === null);
+            return remaining.length <= 1;
+        }
+
+        function nextTurnSingle() {
+            // 왓치독 초기화 (턴 시작 시 무조건 리셋)
+            if (aiTurnWatchdog) {
+                clearTimeout(aiTurnWatchdog);
+                aiTurnWatchdog = null;
+            }
+
+            const activePlayers = players.filter(p => !p.isBankrupt && p.rank === null);
+
+            if (activePlayers.length <= 1) {
+                if (activePlayers.length === 1 && activePlayers[0].rank === null) {
+                    const nextRank = players.filter(p => p.rank !== null).length + 1;
+                    activePlayers[0].rank = nextRank;
+                }
+                endGameSingle();
+                return;
+            }
+
+            // 2명 남았을 때 스킵 강제 고정 로직 제거 (K카드별 로직으로 대체)
+
+            while (singlePlayerState.skipTurns > 0) {
+                singlePlayerState.currentPlayerIndex = (singlePlayerState.currentPlayerIndex + singlePlayerState.direction + players.length) % players.length;
+                while (players[singlePlayerState.currentPlayerIndex].isBankrupt || players[singlePlayerState.currentPlayerIndex].rank !== null) {
+                    singlePlayerState.currentPlayerIndex = (singlePlayerState.currentPlayerIndex + singlePlayerState.direction + players.length) % players.length;
+                }
+                singlePlayerState.skipTurns--;
+            }
+
+            singlePlayerState.currentPlayerIndex = (singlePlayerState.currentPlayerIndex + singlePlayerState.direction + players.length) % players.length;
+
+            let safety = 0;
+            while ((players[singlePlayerState.currentPlayerIndex].isBankrupt || players[singlePlayerState.currentPlayerIndex].rank !== null) && safety < players.length) {
+                singlePlayerState.currentPlayerIndex = (singlePlayerState.currentPlayerIndex + singlePlayerState.direction + players.length) % players.length;
+                safety++;
+            }
+
+            if (isGameOverSingle()) {
+                const survivor = players.find(p => !p.isBankrupt && p.rank === null);
+                if (survivor) survivor.rank = players.filter(p => p.rank !== null).length + 1;
+                endGameSingle();
+                return;
+            }
+
+            renderSingle();
+
+            const cp = players[singlePlayerState.currentPlayerIndex];
+            if (cp.isHuman) {
+                // 내 턴 알림음 재생 (온라인과 동일)
+                playTurnSound();
+
+                if (singlePlayerState.attackStack > 0) {
+                    console.log(`⚔️ Human Turn: Attack Stack = ${singlePlayerState.attackStack}`);
+                    setMessage(`⚔️ ${singlePlayerState.attackStack}장 공격! 방어 또는 뽑기`, 'attack');
+                } else {
+                    console.log('🛡️ Human Turn: No Attack');
+                    setMessage('당신의 턴');
+                }
+            } else {
+                setMessage(`🤖 ${cp.name} 생각 중...`); // AI 턴 메시지 표시
+                const delay = 1000 + Math.random() * 2000;
+
+                // 왓치독 설정 (5초 안에 다음 턴 안 오면 강제 진행)
+                aiTurnWatchdog = setTimeout(() => {
+                    console.error('🚨 AI Turn Watchdog Triggered! Forcing next turn...');
+                    // 페널티로 카드 1장 먹임
+                    const player = players[singlePlayerState.currentPlayerIndex];
+                    if (player && !player.isHuman) {
+                        drawCardsForPlayerSingle(player);
+                        renderSingle();
+                    }
+                    nextTurnSingle();
+                }, 5000);
+
+                setTimeout(aiTurnSingle, delay);
+            }
+        }
+
+        // === AI 싱글 플레이어 턴 ===
+        function aiTurnSingle() {
+            try {
+                const player = players[singlePlayerState.currentPlayerIndex];
+                if (!player || player.isHuman || player.isBankrupt || player.rank !== null) {
+                    nextTurnSingle();
+                    return;
+                }
+
+                // 플레이 가능한 카드 찾기
+                let playable = [];
+                for (let i = 0; i < player.hand.length; i++) {
+                    if (canPlayCardSingle(player.hand[i])) {
+                        playable.push({ index: i, card: player.hand[i] });
+                    }
+                }
+
+                // 플레이 가능한 카드가 없으면 드로우
+                if (playable.length === 0) {
+                    drawCardsForPlayerSingle(player);
+                    renderSingle();
+                    setTimeout(nextTurnSingle, 500);
+                    return;
+                }
+
+                // 난이도별 AI 선택
+                let chosenCards = [];
+
+                try {
+                    if (aiDifficulty === 'beginner') {
+                        // 초급: 랜덤 선택
+                        chosenCards = [playable[Math.floor(Math.random() * playable.length)]];
+                    } else if (aiDifficulty === 'intermediate') {
+                        chosenCards = selectSmartAI(player, playable);
+                    } else if (aiDifficulty === 'advanced') {
+                        chosenCards = selectCountingAI(player, playable);
+                    } else if (aiDifficulty === 'expert') {
+                        chosenCards = selectExpertAI(player, playable);
+                    } else {
+                        // 기본값: 스마트 AI
+                        chosenCards = selectSmartAI(player, playable);
+                    }
+                } catch (err) {
+                    console.error('AI Strategy Selection Error:', err);
+                    chosenCards = [playable[0]];
+                }
+
+                // fallback
+                if (!chosenCards || chosenCards.length === 0) {
+                    chosenCards = [playable[0]];
+                }
+
+                // 카드 플레이
+                const indices = chosenCards.map(pc => pc.index).sort((a, b) => b - a);
+                const cards = indices.map(i => player.hand[i]);
+                indices.forEach(i => player.hand.splice(i, 1));
+                cards.forEach(card => singlePlayerState.discardPile.push(card));
+                playCardPlaySound();
+
+                const lastCard = cards[cards.length - 1];
+                if (lastCard.suit !== 'black-joker' && lastCard.suit !== 'color-joker') {
+                    singlePlayerState.currentSuit = lastCard.suit;
+                }
+
+                // 7카드로 무늬 변경 (AI가 가장 많이 가진 무늬로)
+                if (lastCard.value === '7') {
+                    console.log('🐞 AI played 7. Changing suit...');
+                    const suits = ['spade', 'heart', 'diamond', 'club'];
+                    let bestSuit = suits[0], maxCount = 0;
+                    suits.forEach(s => {
+                        const cnt = player.hand.filter(c => c.suit === s).length;
+                        if (cnt > maxCount) { maxCount = cnt; bestSuit = s; }
+                    });
+                    singlePlayerState.currentSuit = bestSuit;
+                    console.log(`🐞 Best suit selected: ${bestSuit}`);
+
+                    // 7카드 무늬 변경 알림
+                    const suitColors = { 'spade': '#000', 'heart': '#e11d48', 'diamond': '#e11d48', 'club': '#000' };
+                    const suitNameText = { 'spade': '♠ 스페이드', 'heart': '♥ 하트', 'diamond': '♦ 다이아몬드', 'club': '♣ 클로버' };
+                    const coloredSuit = `<span style="color:${suitColors[bestSuit]};background:white;padding:2px 6px;border-radius:4px;">${suitNameText[bestSuit]}</span>`;
+                    showNotification(`${player.name}님이 문양을 ${coloredSuit} (으)로 바꿨습니다!`);
+                    playSuitChangeSound();
+                } else {
+                    console.log(`🐞 AI played card value: ${lastCard.value} (Not 7)`);
+                }
+
+                handleSpecialCardsSingle(cards);
+
+                // 승리 체크
+                if (player.hand.length === 0) {
+                    const currentRank = players.filter(p => p.rank !== null).length + 1;
+                    player.rank = currentRank;
+                    setMessage(`🎉 ${player.name}님이 ${currentRank}등으로 탈출!`);
+                    renderSingle();
+
+                    if (isGameOverSingle()) {
+                        setTimeout(endGameSingle, 1500);
+                    } else {
+                        setTimeout(nextTurnSingle, 1500);
+                    }
+                    return;
+                }
+
+                renderSingle();
+                setTimeout(nextTurnSingle, 800);
+            } catch (e) {
+                console.error('CRITICAL AI TURN ERROR:', e);
+                // 치명적 오류 발생 시 강제로 다음 턴으로 넘김
+                setTimeout(nextTurnSingle, 1000);
+            }
+        }
+
+        // === 난이도별 AI 선택 함수 ===
+
+        // 🟢 고급: 카운팅 AI (상대 패 수 파악 후 공격 우선)
+        function selectCountingAI(player, playable) {
+            // 가장 위협적인 상대(카드가 가장 적은 사람) 찾기
+            const opponents = players.filter(p => p.id !== player.id && !p.isBankrupt && p.rank === null);
+            let targetPlayer = null;
+            let targetHandCount = 99;
+
+            if (opponents.length > 0) {
+                // 핸드 수가 가장 적은 상대 찾기
+                opponents.forEach(p => {
+                    if (p.hand.length < targetHandCount) {
+                        targetHandCount = p.hand.length;
+                        targetPlayer = p;
+                    }
+                });
+            }
+
+            // 상대가 3장 이하면 공격 모드
+            if (targetHandCount <= 3) {
+                // 공격 카드 우선 (Joker > A > 2 > K > Q > J)
+                const attackCards = playable.filter(pc =>
+                    ['black-joker', 'color-joker', 'A', '2', 'K', 'Q', 'J'].includes(pc.card.value) ||
+                    pc.card.suit.includes('joker')
+                );
+
+                if (attackCards.length > 0) {
+                    // 공격력 높은 순 정렬 (Joker=50, A=40, 2=30, K=20...)
+                    attackCards.sort((a, b) => {
+                        const getVal = (c) => {
+                            if (c.suit.includes('joker')) return 50;
+                            if (c.value === 'A') return 40;
+                            if (c.value === '2') return 30;
+                            if (c.value === 'K') return 20;
+                            if (c.value === 'Q') return 15;
+                            if (c.value === 'J') return 10;
+                            return 0;
+                        };
+                        return getVal(b.card) - getVal(a.card);
+                    });
+                    return [attackCards[0]];
+                }
+            }
+
+            // 평소에는 스마트 AI 로직 따름
+            return selectSmartAI(player, playable);
+        }
+
+        // 🟣 최고급: 전문가 AI (가중치 기반 최적화)
+        function selectExpertAI(player, playable) {
+            // 학습된 가중치 사용
+            const w = aiWeights || {
+                jokerSaveWeight: 1.0,
+                earlyAttackWeight: 1.0,
+                normalFirstWeight: 1.0,
+                counterAttackWeight: 1.0
+            };
+
+            const jokers = playable.filter(pc => pc.card.suit.includes('joker'));
+            const attacks = playable.filter(pc => ['A', '2'].includes(pc.card.value));
+            const specials = playable.filter(pc => ['J', 'Q', 'K'].includes(pc.card.value));
+            const normals = playable.filter(pc => !pc.card.suit.includes('joker') && !['A', '2', 'J', 'Q', 'K', '7'].includes(pc.card.value));
+
+            const isUnderAttack = singlePlayerState.attackStack > 0;
+            const myCount = player.hand.length;
+
+            // 1. 방어 (필수)
+            if (isUnderAttack) {
+                // 방어 카드는 무조건 내야 함 (이미 playable에 걸러짐)
+                return [playable[0]];
+            }
+
+            // 2. 조커 아끼기 (가중치 적용)
+            if (myCount > 5 && jokers.length > 0 && Math.random() < w.jokerSaveWeight) {
+                const others = playable.filter(pc => !pc.card.suit.includes('joker'));
+                if (others.length > 0) return selectExpertAI(player, others);
+            }
+
+            // 3. 조기 공격 (가중치 적용)
+            if (attacks.length > 0 && Math.random() < w.earlyAttackWeight) {
+                return [attacks[0]];
+            }
+
+            // 4. 일반 카드 털기 (가중치 적용)
+            if (normals.length > 0 && Math.random() < w.normalFirstWeight) {
+                const groups = {};
+                normals.forEach(pc => {
+                    const v = pc.card.value;
+                    if (!groups[v]) groups[v] = [];
+                    groups[v].push(pc);
+                });
+                let bestGroup = normals[0];
+                let maxLen = 0;
+                for (const v in groups) {
+                    if (groups[v].length > maxLen) {
+                        maxLen = groups[v].length;
+                        bestGroup = [groups[v][0]]; // 주의: groups[v]는 배열이므로 하나만 선택 or 추후 멀티 플레이 지원
+                        // 현재 로직상 chosenCards는 배열이어야 함. 
+                        // selectSmartAI 로직 참조: chosenCards = same; (배열 전체)
+                        bestGroup = groups[v];
+                    }
+                }
+                return bestGroup;
+            }
+
+            // 기본: 스마트 AI
+            return selectSmartAI(player, playable);
+        }
+
+        // 🟡 중급: 스마트 AI (조커/A 보존, 일반 카드 우선)
+        function selectSmartAI(player, playable) {
+            const jokers = playable.filter(pc => pc.card.suit === 'black-joker' || pc.card.suit === 'color-joker');
+            const aces = playable.filter(pc => pc.card.value === 'A');
+            const twos = playable.filter(pc => pc.card.value === '2');
+            const sevens = playable.filter(pc => pc.card.value === '7');
+            const normals = playable.filter(pc =>
+                pc.card.suit !== 'black-joker' && pc.card.suit !== 'color-joker' &&
+                pc.card.value !== 'A' && pc.card.value !== '2' && pc.card.value !== '7'
+            );
+
+
+            const isUnderAttack = singlePlayerState.attackStack > 0;
+            const myCardCount = player.hand.length;
+            const isEmergency = myCardCount <= 3;
+            const canWinNow = myCardCount === 1;
+
+            // 가장 위협적인 상대 찾기 (Generalization)
+            const opponents = players.filter(p => p.id !== player.id && !p.isBankrupt && p.rank === null);
+            let minOpponentHandCount = 99;
+            if (opponents.length > 0) {
+                minOpponentHandCount = Math.min(...opponents.map(p => p.hand.length));
+            }
+
+            let chosenCards = [];
+
+            if (isUnderAttack) {
+                if (twos.length > 0) chosenCards = [twos[0]];
+                else if (aces.length > 0) chosenCards = [aces[0]];
+                else if (jokers.length > 0) chosenCards = [jokers[0]];
+            } else if (canWinNow) {
+                chosenCards = [playable[0]];
+            } else if (minOpponentHandCount <= 2 && twos.length > 0) {
+                chosenCards = twos;
+            } else if (normals.length > 0) {
+                // 같은 숫자 그룹 중 가장 많은 것
+                const groups = {};
+                normals.forEach(pc => {
+                    const val = pc.card.value;
+                    if (!groups[val]) groups[val] = [];
+                    groups[val].push(pc);
+                });
+                let best = null;
+                for (let val in groups) {
+                    if (!best || groups[val].length > best.length) best = groups[val];
+                }
+                chosenCards = best;
+            } else if (sevens.length > 0 && !isEmergency) {
+                chosenCards = [sevens[0]];
+            } else if (twos.length > 0) {
+                chosenCards = [twos[0]];
+            } else if (aces.length > 0 && isEmergency) {
+                chosenCards = [aces[0]];
+            } else if (jokers.length > 0 && isEmergency) {
+                chosenCards = [jokers[0]];
+            } else {
+                chosenCards = [playable[0]];
+            }
+
+            // 같은 숫자 묶기
+            if (chosenCards.length > 0) {
+                const val = chosenCards[0].card.value;
+                const same = playable.filter(pc => pc.card.value === val);
+                if (same.length > chosenCards.length) chosenCards = same;
+            }
+
+            return chosenCards.length > 0 ? chosenCards : [playable[0]];
+        }
+
+        // 🟠 고급: 카드 카운팅 AI
+        function selectCountingAI(player, playable) {
+            const cardCounts = getCardCounts();
+            const jokers = playable.filter(pc => pc.card.suit === 'black-joker' || pc.card.suit === 'color-joker');
+            const aces = playable.filter(pc => pc.card.value === 'A');
+            const twos = playable.filter(pc => pc.card.value === '2');
+            const sevens = playable.filter(pc => pc.card.value === '7');
+            const normals = playable.filter(pc =>
+                pc.card.suit !== 'black-joker' && pc.card.suit !== 'color-joker' &&
+                pc.card.value !== 'A' && pc.card.value !== '2' && pc.card.value !== '7'
+            );
+
+
+            const isUnderAttack = singlePlayerState.attackStack > 0;
+            const myCardCount = player.hand.length;
+            const isEmergency = myCardCount <= 3;
+            const canWinNow = myCardCount === 1;
+
+            // 가장 위협적인 상대 재계산
+            const opponents = players.filter(p => p.id !== player.id && !p.isBankrupt && p.rank === null);
+            let minOpponentHandCount = 99;
+            if (opponents.length > 0) {
+                minOpponentHandCount = Math.min(...opponents.map(p => p.hand.length));
+            }
+
+            // 카운팅 분석
+            const remaining2s = cardCounts.remainingValues['2'] || 0;
+            const remainingAs = cardCounts.remainingValues['A'] || 0;
+            const remainingJokers = cardCounts.remainingValues['JOKER'] || 0;
+            const playerLikelyHasDefense = (remaining2s + remainingAs + remainingJokers) > 2;
+
+            let chosenCards = [];
+
+            if (isUnderAttack) {
+                if (twos.length > 0) chosenCards = [twos[0]];
+                else if (aces.length > 0) chosenCards = [aces[0]];
+                else if (jokers.length > 0) chosenCards = [jokers[0]];
+            } else if (canWinNow) {
+                chosenCards = [playable[0]];
+            } else if (minOpponentHandCount <= 2 && (twos.length > 0 || jokers.length > 0)) {
+                // 카운팅: 방어 카드 많으면 공격 자제
+                if (!playerLikelyHasDefense || minOpponentHandCount === 1) {
+                    if (twos.length > 0) chosenCards = twos;
+                    else if (jokers.length > 0) chosenCards = [jokers[0]];
+                }
+            }
+
+            if (chosenCards.length === 0) {
+                if (normals.length > 0) {
+                    const groups = {};
+                    normals.forEach(pc => {
+                        const val = pc.card.value;
+                        if (!groups[val]) groups[val] = [];
+                        groups[val].push(pc);
+                    });
+                    let best = null;
+                    for (let val in groups) {
+                        if (!best || groups[val].length > best.length) best = groups[val];
+                    }
+                    chosenCards = best;
+                } else if (sevens.length > 0 && !isEmergency) {
+                    chosenCards = [sevens[0]];
+                } else if (twos.length > 0) {
+                    chosenCards = [twos[0]];
+                } else if (aces.length > 0 && isEmergency) {
+                    chosenCards = [aces[0]];
+                } else if (jokers.length > 0 && isEmergency) {
+                    chosenCards = [jokers[0]];
+                } else {
+                    chosenCards = [playable[0]];
+                }
+            }
+
+            if (chosenCards.length > 0) {
+                const val = chosenCards[0].card.value;
+                const same = playable.filter(pc => pc.card.value === val);
+                if (same.length > chosenCards.length) chosenCards = same;
+            }
+
+            return chosenCards.length > 0 ? chosenCards : [playable[0]];
+        }
+
+        // 🔴 최고급: 가중치 학습 AI
+        function selectExpertAI(player, playable) {
+            const cardCounts = getCardCounts();
+            const jokers = playable.filter(pc => pc.card.suit === 'black-joker' || pc.card.suit === 'color-joker');
+            const aces = playable.filter(pc => pc.card.value === 'A');
+            const twos = playable.filter(pc => pc.card.value === '2');
+            const normals = playable.filter(pc =>
+                pc.card.suit !== 'black-joker' && pc.card.suit !== 'color-joker' &&
+                pc.card.value !== 'A' && pc.card.value !== '2' && pc.card.value !== '7'
+            );
+
+            const isUnderAttack = singlePlayerState.attackStack > 0;
+            const myCardCount = player.hand.length;
+            const canWinNow = myCardCount === 1;
+
+            let chosenCards = [];
+
+            if (isUnderAttack) {
+                if (twos.length > 0) chosenCards = [twos[0]];
+                else if (aces.length > 0) chosenCards = [aces[0]];
+                else if (jokers.length > 0) chosenCards = [jokers[0]];
+            } else if (canWinNow) {
+                chosenCards = [playable[0]];
+            } else {
+                // 가중치 기반 전략 선택
+                const strategies = [];
+
+                if (normals.length > 0) {
+                    strategies.push({ weight: aiWeights.normalFirstWeight, cards: normals });
+                }
+                if (twos.length > 0) {
+                    strategies.push({ weight: aiWeights.earlyAttackWeight * 0.5, cards: twos });
+                }
+
+                // 조커 보존 (가중치 높으면 사용 안함)
+                if (jokers.length > 0 && myCardCount <= 3 && aiWeights.jokerSaveWeight < 1.0) {
+                    strategies.push({ weight: 2 - aiWeights.jokerSaveWeight, cards: jokers });
+                }
+
+                if (strategies.length > 0) {
+                    const totalWeight = strategies.reduce((sum, s) => sum + s.weight, 0);
+                    let rand = Math.random() * totalWeight;
+                    for (let s of strategies) {
+                        rand -= s.weight;
+                        if (rand <= 0) {
+                            chosenCards = [s.cards[0]];
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (chosenCards.length === 0) {
+                chosenCards = [playable[0]];
+            }
+
+            // 같은 숫자 묶기
+            if (chosenCards.length > 0) {
+                const val = chosenCards[0].card.value;
+                const same = playable.filter(pc => pc.card.value === val);
+                if (same.length > chosenCards.length) chosenCards = same;
+            }
+
+            return chosenCards.length > 0 ? chosenCards : [playable[0]];
+        }
+
+        // === 카드 카운팅 AI 헬퍼 ===
+        function getCardCounts() {
+            // 덱 구성: 각 숫자 4장씩 (스페이드/하트/다이아/클로버), 조커 2장
+            const totalCards = {
+                '2': 4, '3': 4, '4': 4, '5': 4, '6': 4, '7': 4, '8': 4, '9': 4, '10': 4,
+                'J': 4, 'Q': 4, 'K': 4, 'A': 4, 'JOKER': 2
+            };
+            const suitTotal = { 'spade': 13, 'heart': 13, 'diamond': 13, 'club': 13 };
+
+            // 버린 카드 집계
+            const playedValues = {};
+            const playedSuits = {};
+
+            singlePlayerState.discardPile.forEach(card => {
+                const val = card.value;
+                playedValues[val] = (playedValues[val] || 0) + 1;
+
+                if (card.suit !== 'black-joker' && card.suit !== 'color-joker') {
+                    playedSuits[card.suit] = (playedSuits[card.suit] || 0) + 1;
+                }
+            });
+
+            // 남은 카드 계산
+            const remainingValues = {};
+            for (let val in totalCards) {
+                remainingValues[val] = totalCards[val] - (playedValues[val] || 0);
+            }
+
+            const remainingSuits = {};
+            for (let suit in suitTotal) {
+                remainingSuits[suit] = suitTotal[suit] - (playedSuits[suit] || 0);
+            }
+
+            return { remainingValues, remainingSuits, playedValues, playedSuits };
+        }
+
+        function aiTurnSingle() {
+            const player = players[singlePlayerState.currentPlayerIndex];
+            if (player.isBankrupt || player.isHuman) return;
+
+            let playable = [];
+            for (let i = 0; i < player.hand.length; i++) {
+                if (canPlayCardSingle(player.hand[i])) {
+                    playable.push({ index: i, card: player.hand[i] });
+                }
+            }
+
+            if (playable.length === 0) {
+                drawCardsForPlayerSingle(player);
+                nextTurnSingle();
+                return;
+            }
+
+            let chosenCards = [];
+
+            // === 난이도별 AI 전략 ===
+            // === 난이도별 AI 전략 ===
+            // 배틀 모드 등에서는 플레이어별 난이도가 우선, 없으면 글로벌 설정
+            const currentDiff = player.difficulty || aiDifficulty;
+
+            if (currentDiff === 'beginner') {
+                // 🟢 초급: 랜덤 선택
+                chosenCards = [playable[Math.floor(Math.random() * playable.length)]];
+            } else if (currentDiff === 'intermediate') {
+                // 🟡 중급: 스마트 AI (조커/A 보존)
+                chosenCards = selectSmartAI(player, playable);
+            } else if (currentDiff === 'advanced') {
+                // 🟠 고급: 카드 카운팅 AI
+                chosenCards = selectCountingAI(player, playable);
+            } else if (currentDiff === 'expert') {
+                // 🔴 최고급: 가중치 학습 AI
+                chosenCards = selectExpertAI(player, playable);
+            } else {
+                chosenCards = [playable[0]];
+            }
+
+            // 안전장치
+            if (chosenCards.length === 0) {
+                chosenCards = [playable[0]];
+            }
+
+            const bestGroup = chosenCards;
+
+            const indices = bestGroup.map(pc => pc.index).sort((a, b) => b - a);
+            const cards = indices.map(i => player.hand[i]);
+
+            indices.forEach(i => player.hand.splice(i, 1));
+            cards.forEach(card => singlePlayerState.discardPile.push(card));
+            playCardPlaySound();
+
+            const lastCard = cards[cards.length - 1];
+            if (lastCard.suit !== 'black-joker' && lastCard.suit !== 'color-joker') {
+                singlePlayerState.currentSuit = lastCard.suit;
+            }
+
+            // AI가 7을 냈을 때 무늬 선택 (카운팅 기반!)
+            if (lastCard.value === '7') {
+                const cardCounts = getCardCounts(); // ReferenceError 수정: 함수 호출로 변수 정의
+
+                // 카운팅: 게임에 남은 무늬 수 + 내 손에 있는 무늬 수 종합 고려
+                const suitScores = {};
+                ['spade', 'heart', 'diamond', 'club'].forEach(suit => {
+                    // 내 손에 있는 해당 무늬 카드 수
+                    const myCount = player.hand.filter(c => c.suit === suit).length;
+                    // 게임에 남아있는 해당 무늬 카드 수 (확률적으로 유리)
+                    const gameRemaining = cardCounts.remainingSuits[suit] || 0;
+                    // 점수: 내 카드 * 3 + 게임 남은 수 (내 카드 우선)
+                    suitScores[suit] = (myCount * 3) + gameRemaining;
+                });
+
+                let bestSuit = singlePlayerState.currentSuit;
+                let maxScore = 0;
+                for (let suit in suitScores) {
+                    if (suitScores[suit] > maxScore) {
+                        maxScore = suitScores[suit];
+                        bestSuit = suit;
+                    }
+                }
+                singlePlayerState.currentSuit = bestSuit;
+
+                // 알림
+                const suitColors = { 'spade': '#000', 'heart': '#e11d48', 'diamond': '#e11d48', 'club': '#000' };
+                const suitNameText = { 'spade': '♠ 스페이드', 'heart': '♥ 하트', 'diamond': '♦ 다이아몬드', 'club': '♣ 클로버' };
+                const coloredSuit = `<span style="color:${suitColors[bestSuit]};background:white;padding:2px 6px;border-radius:4px;">${suitNameText[bestSuit]}</span>`;
+                showNotification(`${player.name}님이 문양을 ${coloredSuit} (으)로 바꿨습니다!`);
+                playSuitChangeSound();
+            }
+
+            handleSpecialCardsSingle(cards);
+
+            if (player.hand.length === 0) {
+                const currentRank = players.filter(p => p.rank !== null).length + 1;
+                player.rank = currentRank;
+                setMessage(`🎊 ${player.name}님이 ${currentRank}등으로 탈출!`);
+                renderSingle();
+                if (isGameOverSingle()) {
+                    setTimeout(endGameSingle, 1500);
+                } else {
+                    setTimeout(nextTurnSingle, 1500);
+                }
+                return;
+            }
+
+            nextTurnSingle();
+        }
+
+        function endGameSingle() {
+            // 왓치독 해제 (게임 종료 후 트리거 방지)
+            if (aiTurnWatchdog) {
+                clearTimeout(aiTurnWatchdog);
+                aiTurnWatchdog = null;
+            }
+
+            renderSingle();
+            const sortedPlayers = [...players].sort((a, b) => {
+                if (a.rank !== null && b.rank !== null) return a.rank - b.rank;
+                if (a.rank !== null) return -1;
+                if (b.rank !== null) return 1;
+                return 0;
+            });
+
+            let rankHtml = '<div style="text-align:center;margin-bottom:20px;"><h2>🏆 게임 결과</h2></div>';
+            rankHtml += '<div style="background:rgba(0,0,0,0.3);padding:15px;border-radius:10px;">';
+            sortedPlayers.forEach(p => {
+                let status = p.rank ? `${p.rank}등` : (p.isBankrupt ? '파산' : '진행중');
+                let color = p.rank === 1 ? '#fbbf24' : (p.isBankrupt ? '#f87171' : 'white');
+                rankHtml += `<div style="padding:10px;border-bottom:1px solid rgba(255,255,255,0.1);color:${color};">
+                    <span style="font-weight:bold;width:50px;display:inline-block;">${status}</span>
+                    <span>${p.name}</span>
+                </div>`;
+            });
+            rankHtml += '</div>';
+            rankHtml += `
+            <div style="display:flex; flex-direction:column; gap:10px; margin-top:20px;">
+                <button class="btn btn-primary" style="width:100%;" onclick="restartSingleGame()">🔄 게임 재시작 (승자 선)</button>
+                <button class="btn btn-primary" style="width:100%; background-color:#6b7280;" onclick="location.reload()">🚪 대기실로 나가기</button>
+            </div>
+            `;
+
+            document.getElementById('message').innerHTML = rankHtml;
+            document.getElementById('message').style.minWidth = '300px';
+        }
+
+        function restartSingleGame() {
+            // 승자 확인 (1등)
+            const winner = players.find(p => p.rank === 1);
+            let startPlayerIndex = 0;
+            if (winner) {
+                startPlayerIndex = players.indexOf(winner);
+            }
+
+            // 플레이어 상태 초기화
+            players.forEach(p => {
+                p.hand = [];
+                p.isBankrupt = false;
+                p.rank = null;
+            });
+
+            // 덱 생성 및 셔플
+            singlePlayerState.deck = createDeck();
+            shuffle(singlePlayerState.deck);
+            playShuffleSound();
+
+            // 카드 분배
+            players.forEach(p => {
+                for (let i = 0; i < 5; i++) {
+                    p.hand.push(singlePlayerState.deck.pop());
+                }
+            });
+
+            // 첫 카드
+            let firstCard;
+            do {
+                firstCard = singlePlayerState.deck.pop();
+                if (isSpecialCard(firstCard)) {
+                    singlePlayerState.deck.unshift(firstCard);
+                } else {
+                    break;
+                }
+            } while (true);
+
+            // 상태 초기화
+            singlePlayerState.discardPile = [firstCard];
+            singlePlayerState.currentSuit = firstCard.suit;
+            singlePlayerState.currentPlayerIndex = startPlayerIndex;
+            singlePlayerState.direction = 1;
+            singlePlayerState.attackStack = 0;
+            singlePlayerState.attackType = null;
+            singlePlayerState.skipTurns = 0;
+
+            gameState = singlePlayerState; // 필요 시 동기화
+
+            renderSingle();
+
+            const currentPlayer = players[singlePlayerState.currentPlayerIndex];
+            setMessage(currentPlayer.isHuman ? '게임 시작! 당신의 턴입니다.' : `게임 시작! ${currentPlayer.name}의 턴입니다.`);
+
+            // 첫 턴이 AI라면 실행
+            if (!currentPlayer.isHuman) {
+                setTimeout(aiTurnSingle, 1000);
+            }
+        }
+
+        // 원본 온라인 함수 백업 (이름 변경용)
+        const playSelectedCardsOnlineOriginal = function () {
+            console.log('playSelectedCardsOnlineOriginal 호출됨, selectedCards:', selectedCards.length);
+
+            if (selectedCards.length === 0) {
+                console.log('선택된 카드 없음');
+                return;
+            }
+
+            const myPlayer = players.find(p => p.isMe);
+            if (!myPlayer) {
+                console.log('myPlayer not found');
+                return;
+            }
+
+            // 내 턴인지 확인
+            const currentPlayer = players[gameState.currentPlayerIndex];
+            console.log('currentPlayerIndex:', gameState.currentPlayerIndex, 'isMe:', currentPlayer?.isMe);
+
+            if (!currentPlayer || !currentPlayer.isMe) {
+                alert('당신의 턴이 아닙니다! (현재 턴: ' + (currentPlayer?.name || '알 수 없음') + ')');
+                return;
+            }
+
+            const cardsToPlay = selectedCards.map(i => myPlayer.hand[i]);
+            const newHand = myPlayer.hand.filter((_, i) => !selectedCards.includes(i));
+
+            // 게임 상태 업데이트
+            const newDiscardPile = [...gameState.discardPile, ...cardsToPlay];
+            const newDeck = [...gameState.deck];
+
+            let newAttackStack = gameState.attackStack;
+            let newAttackType = gameState.attackType;
+            let newSkipTurns = gameState.skipTurns || 0;
+            let newDirection = gameState.direction;
+
+            // 마지막 카드의 무늬 사용
+            const lastCard = cardsToPlay[cardsToPlay.length - 1];
+            let newCurrentSuit = lastCard.suit;
+
+            // 조커는 이전 무늬 유지
+            if (lastCard.suit === 'black-joker' || lastCard.suit === 'color-joker') {
+                newCurrentSuit = gameState.currentSuit;
+            }
+
+            console.log('카드 냄:', cardsToPlay.map(c => c.suit + c.value).join(', '),
+                'currentSuit 변경:', gameState.currentSuit, '->', newCurrentSuit);
+
+            playCardPlaySound(); // 소리 추가 (온라인)
+
+            // 특수 카드 효과
+            const value = cardsToPlay[0].value;
+            const count = cardsToPlay.length;
+
+            const hasBlackJoker = cardsToPlay.some(c => c.suit === 'black-joker');
+            const hasColorJoker = cardsToPlay.some(c => c.suit === 'color-joker');
+
+            if (value === '2') {
+                newAttackStack += 2 * count;
+                newAttackType = '2';
+            } else if (value === 'A') {
+                newAttackStack += 3 * count;
+                newAttackType = 'A';
+            } else if (hasBlackJoker) {
+                newAttackStack += 5 * count; // 조커 공격
+                newAttackType = 'black-joker';
+            } else if (hasColorJoker) {
+                newAttackStack += 7 * count;
+                newAttackType = 'color-joker';
+            } else if (value === 'K') {
+                const activeCount = players.filter(p => !p.isBankrupt && p.hand.length > 0).length;
+                let kSkips = 0;
+
+                if (activeCount <= 2) {
+                    // 2인: 짝수 장(내 턴), 홀수 장(상대 턴)
+                    kSkips = (count * 2);
+                    if (count % 2 === 0) kSkips -= 1;
+                } else {
+                    // 3인 이상: 1장당 3칸 이동
+                    kSkips = (count * 3) - 1;
+                }
+
+                newSkipTurns += kSkips;
+                newAttackStack = 0;
+                newAttackType = null;
+            } else if (value === 'Q') {
+                const activeCount = players.filter(p => !p.isBankrupt && p.hand.length > 0).length;
+                if (activeCount <= 2) {
+                    newSkipTurns += 1 * count;
+                } else if (count % 2 === 1) {
+                    newDirection *= -1;
+                }
+                newAttackStack = 0;
+                newAttackType = null;
+            } else if (value === 'J') {
+                const activeCount = players.filter(p => !p.isBankrupt && p.hand.length > 0).length;
+                let jSkips = 0;
+
+                if (activeCount <= 2) {
+                    // 2인: 몇 장을 내든 상대방을 건너뛰어 내 차례 (Skip 1회 고정)
+                    jSkips = 1;
+                } else {
+                    // 3인 이상: 1장당 2칸 이동
+                    jSkips = (count * 2) - 1;
+                }
+
+                newSkipTurns += jSkips;
+                newAttackStack = 0;
+                newAttackType = null;
+            } else {
+                newAttackStack = 0;
+                newAttackType = null;
+            }
+
+            // 다음 턴 계산
+            let nextPlayerIndex = gameState.currentPlayerIndex;
+            const totalPlayers = players.length;
+
+            // 스킵 처리
+            // 기존 2인 클램프 제거됨
+
+            for (let i = 0; i <= newSkipTurns; i++) {
+                nextPlayerIndex = (nextPlayerIndex + newDirection + totalPlayers) % totalPlayers;
+                // 파산하거나 승리한 플레이어 건너뛰기
+                let safety = 0;
+                while ((players[nextPlayerIndex].isBankrupt || players[nextPlayerIndex].hand.length === 0) && safety < totalPlayers) {
+                    nextPlayerIndex = (nextPlayerIndex + newDirection + totalPlayers) % totalPlayers;
+                    safety++;
+                }
+            }
+            newSkipTurns = 0;
+
+            // 7카드 무늬 선택이 필요한 경우
+            if (value === '7' && cardsToPlay[0].suit !== 'black-joker' && cardsToPlay[0].suit !== 'color-joker') {
+                document.getElementById('suit-selector').style.display = 'flex';
+                // 임시 저장
+                window.pendingUpdate = {
+                    newHand, newDiscardPile, newDeck, newAttackStack, newAttackType,
+                    newSkipTurns, newDirection, nextPlayerIndex
+                };
+                selectedCards = [];
+                return;
+            }
+
+            // 승리 조건 확인 (손패 0장)
+            let gameStatus = gameState.status || 'playing';
+            let winner = null;
+
+            if (newHand.length === 0) {
+                gameStatus = 'finished';
+                winner = myPlayerId;
+            }
+
+            // Firebase 업데이트
+            const updates = {
+                deck: newDeck,
+                discardPile: newDiscardPile,
+                currentPlayerIndex: nextPlayerIndex,
+                direction: newDirection,
+                attackStack: newAttackStack,
+                attackType: newAttackType,
+                currentSuit: newCurrentSuit,
+                skipTurns: 0,
+                [`hands/${myPlayerId}`]: newHand
+            };
+
+            if (winner) {
+                updates.status = 'finished';
+                updates.winner = winner;
+            }
+
+            updateGameState(updates);
+
+            // 즉시 UI 업데이트
+            selectedCards = [];
+            document.getElementById('action-buttons').style.display = 'none';
+        };
+
+        const selectSuitOnlineOriginal = function (suit) {
+            document.getElementById('suit-selector').style.display = 'none';
+            if (window.pendingUpdate) {
+                const { newHand, newDiscardPile, newDeck, newAttackStack, newAttackType,
+                    newSkipTurns, newDirection, nextPlayerIndex } = window.pendingUpdate;
+
+                // 알림 메시지 생성
+                const suitNames = { 'spade': '♠ 스페이드', 'heart': '♥ 하트', 'diamond': '♦ 다이아몬드', 'club': '♣ 클로버' };
+                const msg = `${myNickname}님이 문양을 [${suitNames[suit]}]로 바꿨습니다!`;
+                playSuitChangeSound(); // 소리 추가
+
+                const updates = {
+                    deck: newDeck,
+                    discardPile: newDiscardPile,
+                    currentPlayerIndex: nextPlayerIndex,
+                    direction: newDirection,
+                    attackStack: newAttackStack,
+                    attackType: newAttackType,
+                    currentSuit: suit,
+                    skipTurns: 0,
+                    lastAction: msg,
+                    lastActionId: Date.now(),
+                    [`hands/${myPlayerId}`]: newHand
+                };
+
+                // 승리 체크 (손패가 0장이면 승리)
+                if (newHand.length === 0) {
+                    updates.status = 'finished';
+                    updates.winner = myPlayerId;
+                }
+
+                updateGameState(updates);
+                window.pendingUpdate = null;
+            }
+        };
+
+        const drawCardOnlineOriginal = function () {
+            const currentPlayer = players[gameState.currentPlayerIndex];
+            if (!currentPlayer || !currentPlayer.isMe) {
+                alert('당신의 턴이 아닙니다!');
+                return;
+            }
+            const myPlayer = players.find(p => p.isMe);
+            if (!myPlayer) return;
+            const cardsToDraw = gameState.attackStack > 0 ? gameState.attackStack : 1;
+            const newDeck = [...gameState.deck];
+            let newDiscardPile = [...gameState.discardPile];
+            const newHand = [...myPlayer.hand];
+            for (let i = 0; i < cardsToDraw; i++) {
+                if (newDeck.length === 0) {
+                    if (newDiscardPile.length <= 1) break; // 섞을 카드가 없으면 중단
+
+                    const topCard = newDiscardPile[newDiscardPile.length - 1];
+                    const reshuffled = newDiscardPile.slice(0, -1);
+                    shuffle(reshuffled);
+                    newDeck.push(...reshuffled);
+                    newDiscardPile = [topCard]; // 버린 카드 더미 초기화 (맨 위 1장만 남김)
+                }
+                if (newDeck.length > 0) newHand.push(newDeck.pop());
+            }
+            let nextPlayerIndex = (gameState.currentPlayerIndex + gameState.direction + players.length) % players.length;
+
+            // 조커 공격 후 카드를 먹으면 다음 사람은 아무 카드나 낼 수 있음
+            const wasJokerAttack = gameState.attackType === 'black-joker' || gameState.attackType === 'color-joker';
+            const nextSuit = wasJokerAttack ? 'any' : gameState.currentSuit;
+
+            // 파산 체크 (15장 초과)
+            // const BANKRUPT_LIMIT = 15; // 전역 상수로 이동됨
+            let isBankrupt = newHand.length > BANKRUPT_LIMIT;
+
+            const updates = {
+                deck: newDeck,
+                discardPile: newDiscardPile,
+                currentPlayerIndex: nextPlayerIndex,
+                attackStack: 0,
+                attackType: null,
+                currentSuit: nextSuit,
+                [`hands/${myPlayerId}`]: isBankrupt ? [] : newHand
+            };
+
+            if (isBankrupt) {
+                updates[`players/${myPlayerId}/isBankrupt`] = true;
+
+                // 활성 플레이어 수 체크
+                const activePlayers = players.filter(p => !p.isBankrupt && p.hand.length > 0);
+                // 나를 제외한 활성 플레이어
+                const remainingPlayers = activePlayers.filter(p => p.id !== myPlayerId);
+
+                if (remainingPlayers.length === 1) {
+                    // 마지막 남은 사람이 승리
+                    updates.status = 'finished';
+                    updates.winner = remainingPlayers[0].id;
+                }
+
+                alert('카드가 15장을 초과하여 파산했습니다! 😱');
+            }
+
+            updateGameState(updates);
+        };
+
+        function showNotification(msg) {
+            let el = document.getElementById('game-notification');
+            if (!el) {
+                // 동적 생성
+                el = document.createElement('div');
+                el.id = 'game-notification';
+                el.className = 'game-notification';
+                document.body.appendChild(el);
+
+                const style = document.createElement('style');
+                style.innerHTML = `
+        .game-notification {
+            position: fixed;
+            top: 20%;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.9);
+            color: #fbbf24;
+            padding: 12px 25px;
+            border-radius: 30px;
+            font-size: 1.1rem;
+            z-index: 200;
+            display: none;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            border: 2px solid #fbbf24;
+            animation: slideDown 0.3s ease-out;
+            white-space: nowrap;
+            font-weight: bold;
+        }
+        @keyframes slideDown {
+            from { top: 10%; opacity: 0; }
+            to { top: 20%; opacity: 1; }
+        }
+                `;
+                document.head.appendChild(style);
+            }
+
+            el.innerHTML = msg;  // innerHTML으로 변경 (색상 태그 지원)
+            el.style.display = 'block';
+
+            if (window.notificationTimer) clearTimeout(window.notificationTimer);
+            window.notificationTimer = setTimeout(() => {
+                el.style.display = 'none';
+            }, 7000);  // 5초 -> 7초
+        }
+        // 새로고침/뒤로가기 방지
+        window.addEventListener('beforeunload', (e) => {
+            // 게임 화면이 보이고, 게임이 종료되지 않았을 때만 경고
+            const gameScreen = document.getElementById('game-screen');
+            const isPlaying = gameScreen && !gameScreen.classList.contains('hidden');
+
+            // 싱글 플레이거나 온라인 룸에 연결되어 있을 때
+            if (isPlaying) {
+                // 게임 종료 상태가 아니어야 함 (승리/패배 화면이 뜬 상태면 경고 불필요할 수도 있지만, 대기실 나가기 전이므로 띄우는 게 안전)
+                e.preventDefault();
+                e.returnValue = ''; // 표준
+            }
+        });
+
+        // 키보드 단축키 (Enter)
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                try {
+                    // 게임 화면 표시 여부 우선 확인
+                    const gameScreen = document.getElementById('game-screen');
+                    if (!gameScreen || gameScreen.classList.contains('hidden')) {
+                        return;
+                    }
+
+                    // 내 턴 체크
+                    let isMyTurn = false;
+                    let myHand = [];
+
+                    if (isSinglePlayer) {
+                        const player = players.find(p => p.isHuman);
+                        if (!player) return;
+
+                        const playerIndex = players.indexOf(player);
+                        isMyTurn = singlePlayerState.currentPlayerIndex === playerIndex;
+                        myHand = player.hand;
+                    } else {
+                        // Online
+                        if (!gameState) return;
+                        const currentPlayer = players[gameState.currentPlayerIndex];
+                        isMyTurn = currentPlayer && currentPlayer.isMe;
+
+                        // 내 핸드 찾기 (Online)
+                        const me = players.find(p => p.isMe);
+                        if (me) myHand = me.hand;
+                    }
+
+                    if (isMyTurn) {
+                        // 카드 선택 여부 확인
+                        if (typeof selectedCards === 'undefined') return;
+
+                        e.preventDefault();
+
+                        if (selectedCards.length > 0) {
+                            playSelectedCardsOnline();
+                        } else {
+                            // !!! 중요: 낼 수 있는 카드가 하나라도 있으면 드로우(Enter) 금지 !!!
+                            let hasPlayableCard = false;
+
+                            for (let card of myHand) {
+                                if (isSinglePlayer) {
+                                    if (canPlayCardSingle(card)) {
+                                        hasPlayableCard = true;
+                                        break;
+                                    }
+                                } else {
+                                    if (canPlayCard(card)) {
+                                        hasPlayableCard = true;
+                                        break;
+                                    }
+                                }
+                            }
+
+                            if (hasPlayableCard) {
+                                // 1초 이내에 다시 눌렀는지 확인 (강제 드로우)
+                                const now = Date.now();
+                                if (window.lastEnterPressTime && (now - window.lastEnterPressTime < 1000)) {
+                                    // 더블 엔터 -> 강제 드로우
+                                    drawCardOnline();
+                                    window.lastEnterPressTime = 0;
+                                } else {
+                                    // 첫 번째 엔터 -> 경고 메시지
+                                    showNotification('카드를 낼 수 있습니다! 드로우하려면 엔터를 한 번 더 누르세요.', 'warning');
+                                    window.lastEnterPressTime = now;
+                                }
+                                return;
+                            }
+
+                            drawCardOnline();
+                        }
+                    }
+                } catch (err) {
+                    console.error('Keyboard Error:', err);
+                }
+            }
+        });
+
+        // 페이지 로드 시 저장된 닉네임 불러오기
+        (function initNickname() {
+            const saved = localStorage.getItem('onecard_nickname');
+            if (saved) {
+                document.getElementById('nickname-input').value = saved;
+            }
+
+            // AI 가중치 로드 (서버 + localStorage)
+            loadAIWeights();
+        })();
+
+        // 닉네임 입력 시 저장
+        document.getElementById('nickname-input').addEventListener('input', function (e) {
+            localStorage.setItem('onecard_nickname', e.target.value);
+        });
+
+        // 브라우저 종료/새로고침 시 AI 가중치 자동 저장
+        window.addEventListener('beforeunload', function (e) {
+            if (isAITrainingMode) {
+                saveAIWeights();
+                // 브라우저 종료 시 다운로드 시도 (일부 브라우저에서는 차단될 수 있음)
+                try {
+                    downloadAIWeights();
+                } catch (err) {
+                    console.log('다운로드 차단됨 - localStorage에는 저장됨');
+                }
+                console.log('브라우저 종료 - AI 가중치 자동 저장됨');
+            }
+        });
+    </script>
+</body>
+
+</html>
