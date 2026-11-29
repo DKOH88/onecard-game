@@ -7,7 +7,7 @@
     <meta name="google-adsense-account" content="ca-pub-8327957315661594">
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8327957315661594"
         crossorigin="anonymous"></script>
-    <title>원카드 온라인 v3.0.7 🃏</title>
+    <title>원카드 온라인 v3.0.8 🃏</title>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
 
     <!-- Firebase SDK -->
@@ -613,7 +613,9 @@
             align-items: center;
             gap: 15px;
             margin-top: 60px;
-            z-index: 50;
+            /* z-index를 주면 안쪽의 고정 버튼(카드 내기/취소)·덱이 이 층(50)에 갇혀
+               작은 폰에서 내 손패 영역(100) 아래로 깔려 눌리지 않음 → auto */
+            z-index: auto;
             position: relative;
         }
 
@@ -629,7 +631,7 @@
             left: 30px;
             width: 53px;
             height: 73px;
-            z-index: 100;
+            z-index: 150; /* 내 손패 영역(100)보다 위 */
             cursor: pointer;
         }
 
@@ -710,7 +712,9 @@
             text-align: center;
             min-width: 200px;
             position: relative;
-            z-index: 5000;
+            /* 내 손패 영역(100)보다 아래 — 중앙 영역 z-index를 auto로 바꾼 뒤에도 예전처럼 손패 카드를 가리지 않게.
+               결과 화면에서는 손패가 숨겨지므로 결과 버튼은 그대로 눌림 */
+            z-index: 50;
         }
 
         .message-box.attack {
@@ -823,7 +827,8 @@
             top: 50%;
             left: 50%;
             transform: translate(-50%, -50%);
-            z-index: 100;
+            /* 메시지 상자(5000)보다 위 — 중앙 영역 z-index를 auto로 바꾼 뒤에도 문양 버튼이 가려지지 않게 */
+            z-index: 6000;
         }
 
         .suit-btn {
@@ -982,7 +987,7 @@
     <!-- 로비 화면 -->
     <div class="lobby-container" id="lobby-screen">
         <h2>🎮 게임 로비</h2>
-        <div class="version-badge">v3.0.7</div>
+        <div class="version-badge">v3.0.8</div>
 
         <div id="main-menu">
             <div class="input-group">
@@ -1088,6 +1093,7 @@
             <!-- Controls added here -->
 
             <div class="direction-indicator" id="direction">⟳ 시계</div>
+            <div class="direction-indicator" id="current-suit" title="지금 내야 하는 문양">문양 -</div>
             <div>
                 <span id="deck-count">덱: 0</span>
             </div>
@@ -1427,7 +1433,13 @@
         }
 
         // 싱글 플레이어 함수
+        // 방 만들기·참가 요청 번호: 응답이 오기 전에 다른 화면(싱글 등)으로 가면 번호가 바뀌어
+        // 늦게 도착한 온라인 응답이 현재 화면·싱글 판을 덮어쓰지 않게 함
+        let lobbyAttempt = 0;
+        function cancelPendingLobbyRequest() { lobbyAttempt++; }
+
         function showSinglePlayerForm() {
+            cancelPendingLobbyRequest();
             document.getElementById('main-menu').classList.add('hidden');
             document.getElementById('single-player-form').classList.remove('hidden');
         }
@@ -1556,11 +1568,13 @@
 
         // 로비 함수
         function showJoinForm() {
+            cancelPendingLobbyRequest(); // 방 만들기 응답 대기 중이었다면 그 응답은 무시
             document.getElementById('main-menu').classList.add('hidden');
             document.getElementById('join-form').classList.remove('hidden');
         }
 
         function hideJoinForm() {
+            cancelPendingLobbyRequest();
             document.getElementById('join-form').classList.add('hidden');
             document.getElementById('main-menu').classList.remove('hidden');
         }
@@ -1597,6 +1611,8 @@
             isHost = true;
 
             roomRef = database.ref('rooms/' + currentRoomCode);
+            const attempt = ++lobbyAttempt;
+            const createdRef = roomRef;
 
             roomRef.set({
                 host: myPlayerId,
@@ -1610,10 +1626,16 @@
                     }
                 }
             }).then(() => {
+                // 응답 전에 다른 화면으로 갔으면(싱글 시작 등) 만든 방을 지우고 무시
+                if (attempt !== lobbyAttempt || isSinglePlayer) {
+                    createdRef.remove().catch(() => {});
+                    return;
+                }
                 showWaitingRoom();
                 listenToRoom();
                 setupDisconnectHandler();
             }).catch(err => {
+                if (attempt !== lobbyAttempt || isSinglePlayer) return; // 이미 다른 화면으로 간 요청
                 alert('방 생성 실패: ' + err.message);
             });
         }
@@ -1630,7 +1652,8 @@
             window.myNickname = nick;
             try { myNickname = nick; } catch (e) { console.warn('myNickname update failed', e); }
 
-            if (!roomCode || roomCode.length !== 4) {
+            // 정확히 숫자 4자리만 허용 ('12.3' 같은 값은 Firebase 경로 예외로 멈춤)
+            if (!/^\d{4}$/.test(roomCode)) {
                 alert('올바른 4자리 숫자를 입력해주세요!');
                 return;
             }
@@ -1644,8 +1667,14 @@
             myPlayerId = generatePlayerId();
             currentRoomCode = roomCode;
             roomRef = database.ref('rooms/' + currentRoomCode);
+            const attempt = ++lobbyAttempt;
+            const joinRef = roomRef;
+            const joinPlayerId = myPlayerId;
+            // 응답 전에 취소·싱글 시작 등으로 화면이 바뀌었는지
+            const isStale = () => attempt !== lobbyAttempt || isSinglePlayer;
 
             roomRef.once('value').then(snapshot => {
+                if (isStale()) return;
                 if (!snapshot.exists()) {
                     alert('존재하지 않는 방입니다!');
                     return;
@@ -1666,22 +1695,31 @@
                 }
 
                 isHost = false;
-                roomRef.child('players/' + myPlayerId).set({
+                return joinRef.child('players/' + joinPlayerId).set({
                     name: nick, // 지역 변수 사용
                     connected: true,
                     joinedAt: Date.now()
                 }).then(() => {
-                    hideJoinForm();
+                    // 등록 응답 전에 화면이 바뀌었으면 방에서 내 자리를 지우고 무시
+                    if (isStale()) {
+                        joinRef.child('players/' + joinPlayerId).remove().catch(() => {});
+                        return;
+                    }
+                    document.getElementById('join-form').classList.add('hidden');
                     showWaitingRoom();
                     listenToRoom();
                     setupDisconnectHandler();
                 });
+            }).catch(err => {
+                if (isStale()) return;
+                alert('방 참가 실패: ' + (err && err.message ? err.message : err));
             });
         }
 
         function showWaitingRoom() {
             document.getElementById('main-menu').classList.add('hidden');
             document.getElementById('join-form').classList.add('hidden');
+            document.getElementById('single-player-form').classList.add('hidden');
             document.getElementById('waiting-room').classList.remove('hidden');
             document.getElementById('room-code-display').textContent = currentRoomCode;
             syncHostControls();
@@ -1789,16 +1827,36 @@
             const currentIdx = roomData.gameState.currentPlayerIndex;
             const currentPlayerId = playerOrder[currentIdx];
 
-            if (!currentPlayerId || !isPlayerInactiveInRoom(roomData, currentPlayerId)) {
+            if (!currentPlayerId) return false;
+            const currentInactive = isPlayerInactiveInRoom(roomData, currentPlayerId);
+            const activePlayerIds = getActivePlayerIds(roomData);
+            const roomPlayers = roomData.players || {};
+            const someoneRanked = playerOrder.some(pid => roomPlayers[pid] && roomPlayers[pid].rank);
+
+            // 계속할 사람이 1명 이하면 종료. 단, 아직 아무도 탈출하지 않았고 현재 차례가 활성이면
+            // (예: 2인전에서 상대가 잠깐 끊김) 기존처럼 바로 끝내지 않음.
+            if (activePlayerIds.length <= 1 && (currentInactive || someoneRanked)) {
+                autoSkipInFlight = true;
+                // 등수·승자는 트랜잭션 안에서 최신 방 상태로 계산
+                // (예전에는 아무도 안 남으면 현재 차례인 사람 — 방금 파산한 사람 — 을 승자로 기록함)
+                updateGameState({}, {
+                    expectedTurnIndex: currentIdx,
+                    actorId: currentPlayerId,
+                    skipActorCheck: true,
+                    silentConflict: true,
+                    finalizeRanking: true
+                }).finally(() => {
+                    autoSkipInFlight = false;
+                });
+                return true;
+            }
+
+            if (!currentInactive) {
                 return false;
             }
 
-            const activePlayerIds = getActivePlayerIds(roomData);
             const updates = {};
-            if (activePlayerIds.length <= 1) {
-                updates.status = 'finished';
-                updates.winner = activePlayerIds[0] || currentPlayerId || null;
-            } else {
+            {
                 updates.currentPlayerIndex = findNextActivePlayerIndexFromRoom(
                     roomData,
                     currentIdx,
@@ -1906,6 +1964,11 @@
                     const keptSelection = keepSelection ? selectedCards : [];
                     window.lastSelectionKey = selectionKey;
                     // 새 판이 시작되면 결과 효과음 재생 기록 초기화
+                    // 새 판이 시작되면(종료→진행 전환) 이전 판 알림 정리
+                    if (gameState.status === 'playing' && window.lastSeenGameStatus === 'finished') {
+                        clearGameNotification();
+                    }
+                    window.lastSeenGameStatus = gameState.status;
                     if (gameState.status === 'playing') window.gameOverSoundPlayed = false;
                     showGameScreen();
                     selectedCards = keptSelection;
@@ -1920,8 +1983,9 @@
                     }
 
                     // 게임 종료 확인
-                    if (roomData.gameState.status === 'finished' && roomData.gameState.winner) {
-                        showGameResult(roomData.gameState.winner, roomData.players);
+                    // (등수제: 승자가 없는 무승부 종료도 결과 화면 표시)
+                    if (roomData.gameState.status === 'finished') {
+                        showGameResult(roomData.gameState.winner || null, roomData.players || {});
                     }
                     return;
                 }
@@ -2215,6 +2279,7 @@
         }
 
         function showGameScreen() {
+            closeAllModals(); // 로비에서 열어 둔 모달이 게임 화면 위에 남지 않게
             const gameScreenEl = document.getElementById('game-screen');
             const wasHidden = gameScreenEl.classList.contains('hidden');
             document.getElementById('lobby-screen').classList.add('hidden');
@@ -2238,6 +2303,7 @@
 
             document.getElementById('direction').textContent = gameState.direction === 1 ? '⟳ 시계' : '⟲ 반시계';
             document.getElementById('deck-count').textContent = `남은 카드 수: ${gameState.deck.length}`;
+            updateCurrentSuitIndicator(gameState.currentSuit);
 
             // [버그 수정] 게임 중이면 내 카드 영역 확실히 표시 (재시작 시 사라짐 방지)
             if (gameState.status === 'playing') {
@@ -2257,8 +2323,9 @@
             const currentPlayer = players[gameState.currentPlayerIndex];
             const isMyTurn = currentPlayer && currentPlayer.isMe;
 
-            document.getElementById('turn-text').textContent = currentPlayer ?
-                `${currentPlayer.name}의 턴` : '';
+            document.getElementById('turn-text').textContent = gameState.status === 'finished'
+                ? '게임 종료'
+                : (currentPlayer ? `${currentPlayer.name}의 턴` : '');
 
             // 플레이어 렌더링
             players.forEach((p, idx) => {
@@ -2281,7 +2348,9 @@
                             const renderCard = (card, i) => {
                                 const firstSelectedCard = selectedCards.length > 0 ? p.hand[selectedCards[0]] : null;
                                 const isSameValueAsSelected = firstSelectedCard && card.value === firstSelectedCard.value;
-                                const playable = isMyTurn && (canPlayCard(card) || isSameValueAsSelected);
+                                // 선택 전: 단독으로 낼 수 있는지 / 선택 후: 같은 숫자로 묶을 수 있는지
+                                const playable = isMyTurn && gameState.status === 'playing' &&
+                                    (firstSelectedCard ? isSameValueAsSelected : canPlayCard(card));
                                 const selected = selectedCards.includes(i);
                                 const isNormalSuit = ['spade', 'heart', 'diamond', 'club'].includes(card.suit);
                                 const valueClass = isNormalSuit ? `val-${card.value}` : '';
@@ -2304,6 +2373,7 @@
                         <div class="player-label" style="margin-top:15px;text-align:center;">
                             ${p.safeName || escapeHtml(p.name || '플레이어')} (나)
                             <span class="card-count ${p.hand.length === 1 ? 'warning' : ''}">${p.hand.length}장</span>
+                            ${onlineStatusBadge(p)}
                         </div>
                     `;
                     } else {
@@ -2318,6 +2388,7 @@
                         <div class="player-label" style="margin-top:8px;text-align:center;">
                             ${safeName}
                             <span class="card-count ${p.hand.length === 1 ? 'warning' : ''}">${p.hand.length}장</span>
+                            ${onlineStatusBadge(p)}
                         </div>
                     `;
                     }
@@ -2352,7 +2423,7 @@
                 deckCardBack.style.borderRadius = "8px";
             }
 
-            if (currentPlayer && currentPlayer.isMe) {
+            if (gameState.status === 'playing' && currentPlayer && currentPlayer.isMe) {
                 const myHandInfo = players.find(p => p.isMe);
                 if (myHandInfo && myHandInfo.hand) {
                     const hasPlayable = myHandInfo.hand.some(card => canPlayCard(card));
@@ -2382,6 +2453,62 @@
             lastTurnIndex = gameState.currentPlayerIndex;
         }
 
+        // 버린 더미에서 조커가 아닌 맨 위 카드의 무늬 (없으면 null)
+        function lastNonJokerSuit(pile) {
+            for (let i = (pile || []).length - 1; i >= 0; i--) {
+                const c = pile[i];
+                if (c && c.suit !== 'black-joker' && c.suit !== 'color-joker') return c.suit;
+            }
+            return null;
+        }
+
+        // '아무 카드나'가 끝날 때 돌아갈 문양: 조커 공격 직전 문양 → 없으면 버린 더미의 조커 아닌 맨 위 카드 무늬
+        function suitToRestoreFromAny(savedSuit, pile) {
+            const valid = ['spade', 'heart', 'diamond', 'club'];
+            if (valid.includes(savedSuit)) return savedSuit;
+            return lastNonJokerSuit(pile) || 'any';
+        }
+
+        // 헤더에 지금 내야 하는 문양을 계속 표시 (7로 바뀐 문양이 알림이 사라진 뒤에도 보이게)
+        function updateCurrentSuitIndicator(suit) {
+            const el = document.getElementById('current-suit');
+            if (!el) return;
+            const symbols = { spade: '♠', heart: '♥', diamond: '♦', club: '♣' };
+            el.textContent = suit === 'any' ? '문양 자유' : `문양 ${symbols[suit] || '-'}`;
+            el.style.color = (suit === 'heart' || suit === 'diamond') ? '#f87171' : '';
+        }
+
+        // 온라인 플레이어 라벨의 상태 표시 (파산·탈출 등수·연결 끊김)
+        function onlineStatusBadge(p) {
+            if (p.rank) return `<span style="background:#4ade80;color:#000;padding:2px 6px;border-radius:5px;font-size:0.8rem;font-weight:bold;">${Number(p.rank)}등</span>`;
+            if (p.isBankrupt) return '<span style="background:#ef4444;padding:2px 6px;border-radius:5px;font-size:0.8rem;">파산</span>';
+            if (p.connected === false) return '<span style="background:#6b7280;padding:2px 6px;border-radius:5px;font-size:0.8rem;">연결 끊김</span>';
+            return '';
+        }
+
+        // 이전 판 알림 정리 (재시작 시 새 판 위에 남지 않게)
+        function clearGameNotification() {
+            if (window.notificationTimer) clearTimeout(window.notificationTimer);
+            window.notificationTimer = null;
+            const el = document.getElementById('game-notification');
+            if (el) el.style.display = 'none';
+        }
+
+        // 열린 규칙·문의 모달 닫기 (게임 화면 진입 시 모달이 남지 않게)
+        function closeAllModals() {
+            ['rules-modal', 'contact-modal'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.style.display = 'none';
+            });
+        }
+
+        function isAnyModalOpen() {
+            return ['rules-modal', 'contact-modal'].some(id => {
+                const el = document.getElementById(id);
+                return el && el.style.display === 'flex';
+            });
+        }
+
         function setMessage(text, type = '') {
             const msgBox = document.getElementById('message');
             msgBox.textContent = text;
@@ -2393,9 +2520,9 @@
             const bottomSlot = document.getElementById('slot-bottom');
             if (bottomSlot) bottomSlot.style.display = 'none';
 
-            const winnerData = playersData[winnerId];
-            const winnerName = winnerData ? winnerData.name : '승자';
-            const isMe = winnerId === myPlayerId;
+            const isMe = !!winnerId && winnerId === myPlayerId;
+            const myData = playersData[myPlayerId] || {};
+            const myRank = myData.rank ? Number(myData.rank) : null;
 
             // 승패 사운드 재생 (한 판에 한 번만 — 종료 후 방 이벤트마다 반복되던 문제)
             if (!isMe && !window.gameOverSoundPlayed) {
@@ -2403,12 +2530,34 @@
                 window.gameOverSoundPlayed = true;
             }
 
+            // 등수표: 등수 순 → 파산 → 연결 끊김
+            const order = (gameState && Array.isArray(gameState.playerOrder)) ? gameState.playerOrder : Object.keys(playersData);
+            const rows = order.filter(pid => pid).map(pid => {
+                const d = playersData[pid] || {};
+                const rank = d.rank ? Number(d.rank) : null;
+                const status = rank ? `${rank}등` : (d.isBankrupt ? '파산' : (d.connected === false ? '연결 끊김' : '-'));
+                const sortKey = rank || (d.isBankrupt ? 100 : 200);
+                return { pid, name: escapeHtml(d.name || '플레이어'), status, rank, isBankrupt: !!d.isBankrupt, sortKey };
+            }).sort((a, b) => a.sortKey - b.sortKey);
+            const rankRows = rows.map(r => {
+                const color = r.rank === 1 ? '#fbbf24' : (r.isBankrupt ? '#f87171' : 'white');
+                return `<div style="padding:6px 10px;border-bottom:1px solid rgba(255,255,255,0.1);color:${color};">
+                    <span style="font-weight:bold;width:70px;display:inline-block;">${r.status}</span>
+                    <span>${r.name}${r.pid === myPlayerId ? ' (나)' : ''}</span>
+                </div>`;
+            }).join('');
+            const headline = isMe ? '🎉 1등! 승리했습니다 🥳'
+                : (myRank ? `${myRank}등으로 마쳤습니다` : (winnerId ? '패배하였습니다...😢' : '무승부로 끝났습니다'));
+
             let resultHtml = `
-                <div style="text-align:center;margin-bottom:20px;">
+                <div style="text-align:center;margin-bottom:12px;">
                     <h2>🏆 게임 종료!</h2>
-                    <div style="font-size:1.5rem;margin:15px 0;color:#fbbf24;">
-                        ${isMe ? '🎉승리했습니다🥳' : '패배하였습니다...😢'}
+                    <div style="font-size:1.4rem;margin:10px 0;color:#fbbf24;">
+                        ${headline}
                     </div>
+                </div>
+                <div style="background:rgba(0,0,0,0.3);padding:8px;border-radius:10px;margin-bottom:10px;text-align:left;">
+                    ${rankRows}
                 </div>
                 ${!isHost ? `
                 <button class="btn" style="width:100%;margin-top:15px;background-color:#4b5563;cursor:default;" disabled>
@@ -2479,6 +2628,9 @@
         }
 
         function toggleCardSelection(index) {
+            // 7 문양 선택 대기 중이거나 판이 끝났으면 카드 선택 불가
+            if (window.pendingUpdate) return;
+            if (!gameState || gameState.status !== 'playing') return;
             const currentPlayer = players[gameState.currentPlayerIndex];
             if (!currentPlayer || !currentPlayer.isMe) return;
 
@@ -2561,6 +2713,11 @@
                         }
                     });
 
+                    // 등수·종료 판정은 트랜잭션 안에서 최신 방 상태로 계산 (재시도 때도 다시 계산)
+                    if (options.finalizeRanking) {
+                        finalizeRankingInRoom(currentRoom, actorId, !!updates.lastAction);
+                    }
+
                     return currentRoom;
                 }, (error, committed) => {
                     if (error) {
@@ -2591,7 +2748,11 @@
             });
 
             const currentPlayer = players[singlePlayerState.currentPlayerIndex];
-            document.getElementById('turn-text').textContent = currentPlayer ? `${currentPlayer.name}의 턴` : '';
+            const singleFinished = isGameOverSingle();
+            document.getElementById('turn-text').textContent = singleFinished
+                ? '게임 종료'
+                : (currentPlayer ? `${currentPlayer.name}의 턴` : '');
+            updateCurrentSuitIndicator(singlePlayerState.currentSuit);
 
             // 플레이어 렌더링
             players.forEach((p, idx) => {
@@ -2615,7 +2776,9 @@
                             const renderCard = (card, i) => {
                                 const firstSelectedCard = selectedCards.length > 0 ? p.hand[selectedCards[0]] : null;
                                 const isSameValueAsSelected = firstSelectedCard && card.value === firstSelectedCard.value;
-                                const playable = isCurrent && (canPlayCardSingle(card) || isSameValueAsSelected);
+                                // 선택 전: 단독으로 낼 수 있는지 / 선택 후: 같은 숫자로 묶을 수 있는지
+                                const playable = isCurrent && !singleFinished &&
+                                    (firstSelectedCard ? isSameValueAsSelected : canPlayCardSingle(card));
                                 const selected = selectedCards.includes(i);
                                 const isNormalSuit = ['spade', 'heart', 'diamond', 'club'].includes(card.suit);
                                 const valueClass = isNormalSuit ? `val-${card.value}` : '';
@@ -2686,7 +2849,7 @@
             if (deckEl) deckEl.classList.remove('highlight');
 
             const currentP = players[singlePlayerState.currentPlayerIndex];
-            if (currentP && currentP.isHuman) {
+            if (!singleFinished && currentP && currentP.isHuman && !currentP.isBankrupt && currentP.rank === null) {
                 const hasPlayable = currentP.hand.some(card => canPlayCardSingle(card));
                 if (!hasPlayable && deckEl) {
                     deckEl.classList.add('highlight');
@@ -2892,7 +3055,7 @@
                 let jSkips = 0;
 
                 if (activeCount <= 2) {
-                    jSkips = count; // 2인은 1장당 1스킵 (기존 유지)
+                    jSkips = 1; // 2인: 몇 장을 내든 상대를 건너뛰어 다시 내 차례 (온라인과 동일)
                 } else {
                     // 3인 이상: 1장당 2칸 이동 (1명 건너뛰기)
                     // 기본 1칸 + 스킵 (count*2 - 1)
@@ -2990,6 +3153,11 @@
                 // 조커 공격 후 카드를 먹으면 다음 사람은 아무 카드나 낼 수 있음
                 const wasJokerAttack = singlePlayerState.attackType === 'black-joker' || singlePlayerState.attackType === 'color-joker';
                 if (wasJokerAttack) {
+                    // 복귀용으로 직전 문양 저장 (7로 바꾼 문양은 인쇄 무늬와 다를 수 있음)
+                    // 이미 '아무 카드나' 상태에서 연속 조커 공격이면 처음 저장한 문양 유지
+                    if (singlePlayerState.currentSuit !== 'any') {
+                        singlePlayerState.suitBeforeAny = singlePlayerState.currentSuit;
+                    }
                     singlePlayerState.currentSuit = 'any';
                 }
                 setMessage(`💥 ${player.name} ${singlePlayerState.attackStack}장 뽑음!`);
@@ -2997,6 +3165,10 @@
                 singlePlayerState.attackType = null;
             } else {
                 setMessage(`📥 ${player.name} 1장 뽑음`);
+                // '아무 카드나'는 조커 공격을 먹은 다음 한 사람에게만 적용 → 그 사람이 내지 않고 뽑으면 원래 문양으로 복귀
+                if (singlePlayerState.currentSuit === 'any') {
+                    singlePlayerState.currentSuit = suitToRestoreFromAny(singlePlayerState.suitBeforeAny, singlePlayerState.discardPile);
+                }
             }
 
             if (player.hand.length > BANKRUPT_LIMIT) {
@@ -3157,7 +3329,9 @@
 
             try {
                 const player = players[singlePlayerState.currentPlayerIndex];
-                if (!player || player.isBankrupt || player.isHuman || player.rank !== null) {
+                // 사람 차례에 늦게 도착한 AI 타이머(왓치독이 먼저 턴을 넘긴 경우 등)는 사람 턴을 넘기지 않음
+                if (!player || player.isHuman) return;
+                if (player.isBankrupt || player.rank !== null) {
                     nextTurnSingle();
                     return;
                 }
@@ -3411,6 +3585,7 @@
                 attackStack: singlePlayerState.attackStack,
                 attackType: singlePlayerState.attackType,
                 skipTurns: singlePlayerState.skipTurns,
+                suitBeforeAny: singlePlayerState.suitBeforeAny || null,
                 hands: players.map(p => p.hand),
                 bankrupts: players.map(p => p.isBankrupt),
                 ranks: players.map(p => p.rank)
@@ -3427,6 +3602,7 @@
             singlePlayerState.attackStack = s.attackStack;
             singlePlayerState.attackType = s.attackType;
             singlePlayerState.skipTurns = s.skipTurns;
+            singlePlayerState.suitBeforeAny = s.suitBeforeAny;
             players.forEach((p, i) => {
                 p.hand = s.hands[i];
                 p.isBankrupt = s.bankrupts[i];
@@ -3560,6 +3736,7 @@
 
         // 카드 내기 실행 (공통 로직)
         function executeAICardPlay(player, chosenCards, playable) {
+            let committed = false; // 카드를 손패에서 이미 뺐는지 (예외 복구 시 벌칙 드로우 여부 판단)
             try {
                 if (!chosenCards || chosenCards.length === 0) {
                     chosenCards = [playable[0]];
@@ -3570,6 +3747,7 @@
                 const cards = indices.map(i => player.hand[i]);
 
                 indices.forEach(i => player.hand.splice(i, 1));
+                committed = true;
 
                 if (aiDifficulty === 'advanced' && cards.length > 1) {
                     // 고급: 마지막 카드(=다음 currentSuit)가 내 보유 최다 무늬가 되도록 정렬
@@ -3644,11 +3822,15 @@
                 nextTurnSingle();
             } catch (e) {
                 console.error('🚨 executeAICardPlay Error:', e);
-                if (player && !player.isHuman) {
+                // 아직 카드를 내기 전에 실패했을 때만 벌칙 드로우
+                if (!committed && player && !player.isHuman) {
                     drawCardsForPlayerSingle(player);
                 }
-                renderSingle();
-                singleTimeout(nextTurnSingle, 1000);
+                try { renderSingle(); } catch (e2) { console.error(e2); }
+                // 이미 다음 사람으로 넘어갔으면 턴을 한 번 더 넘기지 않음
+                if (players[singlePlayerState.currentPlayerIndex] === player) {
+                    singleTimeout(nextTurnSingle, 1000);
+                }
             }
         }
 
@@ -3702,6 +3884,7 @@
             // 이전 판의 턴 타이머·카드 선택·문양 팝업 정리
             singleGameGen++;
             selectedCards = [];
+            clearGameNotification(); // 이전 판 알림이 새 판 위에 남지 않게
             document.getElementById('suit-selector').style.display = 'none';
 
             // 내 카드 영역 다시 보이기
@@ -3775,8 +3958,42 @@
             document.getElementById('suit-selector').style.display = 'none';
         }
 
+        // 온라인 등수제 (싱글과 동일): 손패를 다 내면 등수를 매기고 게임은 계속,
+        // 남은 사람이 1명 이하가 되면 마지막 사람에게 다음 등수를 주고 종료. 재시작 선(winner) = 1등.
+        // updateGameState 트랜잭션 안에서 이번 행동이 적용된 최신 방 상태(room)로 계산한다.
+        // appendToActionMsg: 이번 행동이 알림 문구(예: 7 문양 변경)를 함께 보냈으면 그 뒤에 이어 붙임
+        function finalizeRankingInRoom(room, actorId, appendToActionMsg) {
+            const gs = room && room.gameState;
+            if (!gs) return;
+            room.players = room.players || {};
+            const ps = room.players;
+            const order = Array.isArray(gs.playerOrder) ? gs.playerOrder : [];
+            const hands = gs.hands || {};
+            const handLen = pid => (Array.isArray(hands[pid]) ? hands[pid].length : 0);
+            let ranked = order.filter(pid => ps[pid] && ps[pid].rank).length;
+
+            // 이번 행동으로 손패를 다 낸 사람 → 등수
+            const actor = ps[actorId];
+            if (actor && !actor.rank && !actor.isBankrupt && handLen(actorId) === 0) {
+                actor.rank = ++ranked;
+                const escMsg = `🎉 ${actor.name || '플레이어'}님이 ${actor.rank}등으로 탈출!`;
+                gs.lastAction = appendToActionMsg && gs.lastAction ? `${gs.lastAction} ${escMsg}` : escMsg;
+                gs.lastActionId = Date.now();
+            }
+
+            // 계속 플레이할 수 있는 사람이 1명 이하면 종료
+            const active = order.filter(pid => ps[pid] && ps[pid].connected !== false &&
+                !ps[pid].isBankrupt && !ps[pid].rank && handLen(pid) > 0);
+            if (active.length <= 1) {
+                if (active.length === 1) ps[active[0]].rank = ++ranked;
+                gs.status = 'finished';
+                gs.winner = order.find(pid => ps[pid] && ps[pid].rank === 1) || null; // 아무도 등수가 없으면 무승부
+            }
+        }
+
         const playSelectedCardsOnlineOriginal = function () {
             console.log('playSelectedCardsOnlineOriginal 호출됨, selectedCards:', selectedCards.length);
+            if (!gameState || gameState.status !== 'playing') return;
 
             if (selectedCards.length === 0) {
                 console.log('선택된 카드 없음');
@@ -3906,19 +4123,23 @@
             // 스킵 처리
             // 기존 2인 클램프 제거됨
 
+            // 이번에 손패를 다 내서 탈출하는 나도 건너뜀 (players는 아직 이전 손패 기준)
+            const isOutOnline = (p) => p.isBankrupt || p.rank || p.hand.length === 0 || p.connected === false ||
+                (p.isMe && newHand.length === 0);
             for (let i = 0; i <= newSkipTurns; i++) {
                 nextPlayerIndex = (nextPlayerIndex + newDirection + totalPlayers) % totalPlayers;
-                // 파산하거나 승리한 플레이어 건너뛰기
+                // 파산·탈출·연결 끊긴 플레이어 건너뛰기
                 let safety = 0;
-                while ((players[nextPlayerIndex].isBankrupt || players[nextPlayerIndex].hand.length === 0 || players[nextPlayerIndex].connected === false) && safety < totalPlayers) {
+                while (isOutOnline(players[nextPlayerIndex]) && safety < totalPlayers) {
                     nextPlayerIndex = (nextPlayerIndex + newDirection + totalPlayers) % totalPlayers;
                     safety++;
                 }
             }
             newSkipTurns = 0;
 
-            // 7카드 무늬 선택이 필요한 경우
-            if (value === '7' && cardsToPlay[0].suit !== 'black-joker' && cardsToPlay[0].suit !== 'color-joker') {
+            // 7카드 무늬 선택이 필요한 경우 (마지막 카드가 7이면 싱글과 같이 선택 없이 바로 탈출)
+            if (value === '7' && newHand.length > 0 &&
+                cardsToPlay[0].suit !== 'black-joker' && cardsToPlay[0].suit !== 'color-joker') {
                 document.getElementById('suit-selector').style.display = 'flex';
                 // 임시 저장
                 window.pendingUpdate = {
@@ -3929,16 +4150,8 @@
                     baseDiscardLen: gameState.discardPile.length
                 };
                 selectedCards = [];
+                render(); // 선택 표시·카드 내기 버튼 정리 (팝업만 남김)
                 return;
-            }
-
-            // 승리 조건 확인 (손패 0장)
-            let gameStatus = gameState.status || 'playing';
-            let winner = null;
-
-            if (newHand.length === 0) {
-                gameStatus = 'finished';
-                winner = myPlayerId;
             }
 
             // Firebase 업데이트
@@ -3954,14 +4167,11 @@
                 [`hands/${myPlayerId}`]: newHand
             };
 
-            if (winner) {
-                updates.status = 'finished';
-                updates.winner = winner;
-            }
-
+            // 손패를 다 냈으면 트랜잭션 안에서 등수 부여 (남은 사람이 1명 이하면 종료)
             updateGameState(updates, {
                 expectedTurnIndex,
-                actorId: myPlayerId
+                actorId: myPlayerId,
+                finalizeRanking: newHand.length === 0
             });
 
             // 즉시 UI 업데이트
@@ -4005,21 +4215,19 @@
                     [`hands/${myPlayerId}`]: newHand
                 };
 
-                // 승리 체크 (손패가 0장이면 승리)
-                if (newHand.length === 0) {
-                    updates.status = 'finished';
-                    updates.winner = myPlayerId;
-                }
-
+                // 손패를 다 냈으면 트랜잭션 안에서 등수 부여 (마지막 7은 팝업 없이 탈출하므로 보통은 해당 없음)
                 updateGameState(updates, {
                     expectedTurnIndex,
-                    actorId: myPlayerId
+                    actorId: myPlayerId,
+                    finalizeRanking: newHand.length === 0
                 });
                 window.pendingUpdate = null;
             }
         };
 
         const drawCardOnlineOriginal = function () {
+            // 판이 끝난 뒤(결과 화면) 덱 클릭은 무시
+            if (!gameState || gameState.status !== 'playing') return;
             const currentPlayer = players[gameState.currentPlayerIndex];
             if (!currentPlayer || !currentPlayer.isMe) {
                 alert('당신의 턴이 아닙니다!');
@@ -4062,14 +4270,18 @@
             }, 2100);
             let nextPlayerIndex = (gameState.currentPlayerIndex + gameState.direction + players.length) % players.length;
             let safety = 0;
-            while ((players[nextPlayerIndex].isBankrupt || players[nextPlayerIndex].hand.length === 0 || players[nextPlayerIndex].connected === false) && safety < players.length) {
+            while ((players[nextPlayerIndex].isBankrupt || players[nextPlayerIndex].rank || players[nextPlayerIndex].hand.length === 0 || players[nextPlayerIndex].connected === false) && safety < players.length) {
                 nextPlayerIndex = (nextPlayerIndex + gameState.direction + players.length) % players.length;
                 safety++;
             }
 
             // 조커 공격 후 카드를 먹으면 다음 사람은 아무 카드나 낼 수 있음
             const wasJokerAttack = gameState.attackType === 'black-joker' || gameState.attackType === 'color-joker';
-            const nextSuit = wasJokerAttack ? 'any' : gameState.currentSuit;
+            // '아무 카드나'는 다음 한 사람에게만 → 그 사람이 내지 않고 뽑으면 원래 문양으로 복귀
+            const nextSuit = wasJokerAttack ? 'any'
+                : (gameState.currentSuit === 'any'
+                    ? suitToRestoreFromAny(gameState.suitBeforeAny, newDiscardPile)
+                    : gameState.currentSuit);
 
             // 파산 체크 (15장 초과)
             const BANKRUPT_LIMIT = 15;
@@ -4088,29 +4300,27 @@
                 attackStack: 0,
                 attackType: null,
                 currentSuit: nextSuit,
+                // '아무 카드나'로 바뀔 때 직전 문양 저장 (복귀용)
+                // (이미 '아무 카드나' 상태에서 연속 조커 공격이면 처음 저장한 문양 유지)
+                suitBeforeAny: wasJokerAttack
+                    ? (gameState.currentSuit === 'any' ? (gameState.suitBeforeAny || null) : (gameState.currentSuit || null))
+                    : null,
                 [`hands/${myPlayerId}`]: isBankrupt ? [] : newHand
             };
 
             if (isBankrupt) {
                 updates[`players/${myPlayerId}/isBankrupt`] = true;
-
-                // 활성 플레이어 수 체크
-                const activePlayers = players.filter(p => !p.isBankrupt && p.hand.length > 0 && p.connected !== false);
-                // 나를 제외한 활성 플레이어
-                const remainingPlayers = activePlayers.filter(p => p.id !== myPlayerId);
-
-                if (remainingPlayers.length === 1) {
-                    // 마지막 남은 사람이 승리
-                    updates.status = 'finished';
-                    updates.winner = remainingPlayers[0].id;
-                }
-
-                alert('카드가 15장을 초과하여 파산했습니다! 😱');
             }
 
+            // 파산했으면 트랜잭션 안에서 남은 사람 수 확인 → 1명 이하면 마지막 사람에게 등수를 주고 종료
+            // (남은 사람이 0명이면 무승부 — 파산한 내가 승자가 되던 문제 방지)
             updateGameState(updates, {
                 expectedTurnIndex,
-                actorId: myPlayerId
+                actorId: myPlayerId,
+                finalizeRanking: isBankrupt
+            }).then(committed => {
+                // 파산 안내는 반영된 뒤에 (alert가 전송을 막지 않게)
+                if (committed && isBankrupt) showNotification('카드가 15장을 초과하여 파산했습니다! 😱');
             });
         };
 
@@ -4135,7 +4345,7 @@
             padding: 12px 25px;
             border-radius: 30px;
             font-size: 1.1rem;
-            z-index: 200;
+            z-index: 5500; /* 메시지 상자(5000)보다 위 (중앙 영역 z-index auto 변경 후에도 기존 순서 유지) */
             display: none;
             box-shadow: 0 4px 6px rgba(0,0,0,0.3);
             border: 2px solid #fbbf24;
@@ -4165,8 +4375,14 @@
             const gameScreen = document.getElementById('game-screen');
             const isPlaying = gameScreen && !gameScreen.classList.contains('hidden');
 
+            // 이미 끝난 판(결과 화면)에서 나갈 때는 경고하지 않음
+            let finished = false;
+            try {
+                finished = isSinglePlayer ? isGameOverSingle() : !!(gameState && gameState.status === 'finished');
+            } catch (err) { finished = false; }
+
             // 싱글 플레이거나 온라인 룸에 연결되어 있을 때
-            if (isPlaying) {
+            if (isPlaying && !finished) {
                 // 게임 종료 상태가 아니어야 함 (승리/패배 화면이 뜬 상태면 경고 불필요할 수도 있지만, 대기실 나가기 전이므로 띄우는 게 안전)
                 e.preventDefault();
                 e.returnValue = ''; // 표준
@@ -4179,6 +4395,10 @@
                 try {
                     // 키를 누르고 있을 때 생기는 자동 반복 입력은 무시 (강제 드로우 오작동 방지)
                     if (e.repeat) return;
+                    // 규칙·문의 모달이 열려 있으면 게임 단축키 비활성
+                    if (isAnyModalOpen()) return;
+                    // 온라인 결과 화면(판 종료) 등 진행 중이 아니면 단축키 비활성
+                    if (!isSinglePlayer && (!gameState || gameState.status !== 'playing')) return;
                     // 버튼·입력창에 포커스가 있으면 그 요소의 기본 동작(클릭 등)에 맡김
                     // ('취소' 버튼에서 Enter가 카드 내기로 바뀌거나 문양 버튼 클릭이 취소되던 문제)
                     // (숨겨진 버튼에 포커스만 남은 경우는 제외 — 단축키가 계속 막히지 않게)
@@ -4319,9 +4539,11 @@
 
             <div class="rule-section">
                 <h4>🎯 기본 규칙</h4>
-                <p>• 카드를 모두 털어내는 사람이 승리합니다.</p>
-                <p>• 같은 <strong>무늬</strong> 또는 같은 <strong>숫자</strong>의 카드를 낼 수 있습니다.</p>
-                <p>• 카드가 <strong>15장 이상</strong> 되면 <strong>파산</strong>하여 패배합니다.</p>
+                <p>• 카드를 모두 털어낸 <strong>순서대로 등수</strong>가 정해지고, 한 명이 남을 때까지 계속합니다. (싱글·온라인 같음, 2명이면 먼저 털면 승리)</p>
+                <p>• 같은 <strong>무늬</strong> 또는 같은 <strong>숫자</strong>의 카드를 낼 수 있습니다. 같은 숫자는 여러 장을 한 번에 낼 수 있습니다.</p>
+                <p>• 조커는 공격을 받고 있지 않을 때 언제든 낼 수 있습니다.</p>
+                <p>• 카드가 <strong>16장 이상</strong>(15장 초과)이 되면 <strong>파산</strong>하여 탈락합니다.</p>
+                <p>• 첫 바닥 카드로는 2·A·J·Q·K·조커가 나오지 않습니다. (7은 나올 수 있으며, 이때 무늬는 그 7의 무늬)</p>
             </div>
 
             <div class="rule-section">
@@ -4332,17 +4554,23 @@
                     <li><span class="bad">🅰️ A 카드</span> : <strong>3장</strong> 공격</li>
                     <li><span class="bad">2️⃣ 2 카드</span> : <strong>2장</strong> 공격</li>
                 </ul>
-                <p class="tip">※ 방어 상성: 2 < A < ♠A < 흑백조커 < 컬러조커<br>(스페이드 A는 조커를 방어할 수 있는 유일한 일반 카드!)</p>
+                <p class="tip">※ 방어할 수 있는 카드 (막으면 공격 장수가 쌓여 다음 사람에게 넘어감)<br>
+                    · 2 공격 → 2, <strong>같은 무늬</strong> A, 조커<br>
+                    · A 공격 → A(무늬 상관없음), 조커<br>
+                    · 조커 공격(흑백·컬러) → ♠A, 조커(흑백·컬러 모두)<br>
+                    (스페이드 A는 조커를 방어할 수 있는 유일한 일반 카드!)<br>
+                    · 조커 공격을 막지 못해 카드를 먹으면, 다음 사람은 <strong>그 한 번만</strong> 아무 무늬나 낼 수 있습니다.</p>
             </div>
 
             <div class="rule-section">
                 <h4>✨ 특수 카드</h4>
                 <ul>
-                    <li><span class="good">7️⃣ 7 카드</span> : 원하는 <strong>무늬로 변경</strong>합니다.</li>
-                    <li><span class="good">👑 K 카드</span> : 한 번에 <strong>2명</strong>을 건너뜁니다. (3인 이상 시)</li>
-                    <li><span class="good">👸 Q 카드</span> : 진행 <strong>방향을 반대</strong>로 바꿉니다.</li>
-                    <li><span class="good">🤡 J 카드</span> : 다음 사람을 <strong>건너뜁니다</strong>. (점프)</li>
+                    <li><span class="good">7️⃣ 7 카드</span> : 원하는 <strong>무늬로 변경</strong>합니다. (마지막 카드가 7이면 무늬 선택 없이 바로 탈출)</li>
+                    <li><span class="good">👑 K 카드</span> : 3명 이상이면 한 장마다 <strong>2명</strong>을 건너뜁니다. 2명이면 홀수 장은 상대 차례, 짝수 장은 다시 내 차례입니다.</li>
+                    <li><span class="good">👸 Q 카드</span> : 3명 이상이면 진행 <strong>방향을 반대</strong>로 바꿉니다(짝수 장은 그대로). 2명이면 홀수 장은 다시 내 차례, 짝수 장은 상대 차례입니다.</li>
+                    <li><span class="good">🤡 J 카드</span> : 3명 이상이면 한 장마다 다음 사람을 <strong>건너뜁니다</strong>. 2명이면 몇 장을 내든 다시 내 차례입니다.</li>
                 </ul>
+                <p class="tip">※ 공격을 받고 있을 때는 7·J·Q·K를 낼 수 없습니다.</p>
             </div>
 
             <button class="btn btn-secondary" onclick="closeRules(null, true)" style="margin-top:20px;">닫기</button>
