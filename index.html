@@ -7,7 +7,7 @@
     <meta name="google-adsense-account" content="ca-pub-8327957315661594">
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8327957315661594"
         crossorigin="anonymous"></script>
-    <title>원카드 온라인 v3.0.5 🃏</title>
+    <title>원카드 온라인 v3.0.6 🃏</title>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
 
     <!-- Firebase SDK -->
@@ -981,7 +981,7 @@
     <!-- 로비 화면 -->
     <div class="lobby-container" id="lobby-screen">
         <h2>🎮 게임 로비</h2>
-        <div class="version-badge">v3.0.5</div>
+        <div class="version-badge">v3.0.6</div>
 
         <div id="main-menu">
             <div class="input-group">
@@ -1453,6 +1453,14 @@
             isSinglePlayer = true;
             myPlayerId = 'human';
 
+            // 이전 판의 턴 타이머 정리
+            singleGameGen++;
+            if (aiTurnWatchdog) {
+                clearTimeout(aiTurnWatchdog);
+                aiTurnWatchdog = null;
+            }
+            document.getElementById('suit-selector').style.display = 'none';
+
             // 플레이어 배열 생성
             players = [{
                 id: 'human',
@@ -1830,6 +1838,15 @@
                 // 게임 시작 확인
                 if ((roomData.status === 'playing' || roomData.status === 'finished') && roomData.gameState) {
                     gameState = roomData.gameState;
+                    // Firebase는 빈 배열을 저장하지 않고 키를 지움 → 덱이 0장이면 undefined로 돌아옴
+                    if (!Array.isArray(gameState.deck)) gameState.deck = [];
+                    if (!Array.isArray(gameState.discardPile)) gameState.discardPile = [];
+                    // 보류 중인 7카드 내기는 내 턴이 아니게 되거나 게임이 끝나면 무효
+                    if (window.pendingUpdate &&
+                        (gameState.status === 'finished' ||
+                            gameState.currentPlayerIndex !== window.pendingUpdate.expectedTurnIndex)) {
+                        clearPendingSuitOnline();
+                    }
                     players = [];
                     const roomPlayers = roomData.players || {};
                     const playerOrder = roomData.gameState.playerOrder || [];
@@ -2437,8 +2454,13 @@
         }
 
         function clearSelection() {
+            // 싱글: 7카드 문양 선택 대기 중에는 팝업을 닫지 않음 (닫히면 내 차례에 고정됨)
+            if (isSuitPendingSingle()) return;
+
             // 문양 선택 팝업 닫기
             document.getElementById('suit-selector').style.display = 'none';
+            // 온라인: 보류 중이던 7카드 내기도 함께 취소
+            window.pendingUpdate = null;
 
             selectedCards = [];
             if (isSinglePlayer) {
@@ -2658,6 +2680,7 @@
         }
 
         function toggleCardSelectionSingle(index) {
+            if (isSuitPendingSingle()) return; // 문양 선택 대기 중에는 카드 선택 불가
             const currentPlayer = players[singlePlayerState.currentPlayerIndex];
             if (!currentPlayer || !currentPlayer.isHuman) return;
 
@@ -2694,13 +2717,25 @@
         }
 
         function playSelectedCardsSingle() {
-            // 문양 선택 팝업이 열려있으면 닫기 (이전 7카드 선택 후 다른 카드 낼 때 버그 방지)
-            document.getElementById('suit-selector').style.display = 'none';
+            // 7카드 문양 선택 대기 중에는 재클릭 무시 (팝업이 닫혀 멈추는 버그 방지)
+            if (isSuitPendingSingle()) return;
 
             if (selectedCards.length === 0) return;
 
             const player = players.find(p => p.isHuman);
+            // 내 차례가 아니거나 이미 탈출/파산했으면 무시
+            if (!player || player.rank !== null || player.isBankrupt ||
+                players[singlePlayerState.currentPlayerIndex] !== player) {
+                selectedCards = [];
+                return;
+            }
             const cards = selectedCards.map(i => player.hand[i]);
+            // 손패 범위를 벗어난 선택(이전 판 잔존 등)은 버림
+            if (cards.some(c => !c)) {
+                selectedCards = [];
+                renderSingle();
+                return;
+            }
 
             selectedCards.sort((a, b) => b - a).forEach(i => player.hand.splice(i, 1));
             cards.forEach(card => singlePlayerState.discardPile.push(card));
@@ -2720,14 +2755,15 @@
                 setMessage(`🎉 ${player.name}님이 ${currentRank}등으로 탈출!`);
                 renderSingle();
                 if (isGameOverSingle()) {
-                    setTimeout(endGameSingle, 1500);
+                    singleTimeout(endGameSingle, 1500);
                 } else {
-                    setTimeout(nextTurnSingle, 1500);
+                    singleTimeout(nextTurnSingle, 1500);
                 }
                 return;
             }
 
             if (cards[0].value === '7' && cards[0].suit !== 'black-joker' && cards[0].suit !== 'color-joker') {
+                renderSingle(); // 낸 7을 손패에서 바로 지우고 버튼도 갱신
                 document.getElementById('suit-selector').style.display = 'flex';
                 return;
             }
@@ -2814,6 +2850,7 @@
 
         function selectSuitOnline(suit) {
             if (isSinglePlayer) {
+                if (!isSuitPendingSingle()) return; // 중복 호출 방지 (턴이 두 번 넘어가는 버그)
                 singlePlayerState.currentSuit = suit;
                 document.getElementById('suit-selector').style.display = 'none';
 
@@ -2833,9 +2870,9 @@
                     setMessage(`🎉 ${humanPlayer.name}님이 ${currentRank}등으로 탈출!`);
                     renderSingle();
                     if (isGameOverSingle()) {
-                        setTimeout(endGameSingle, 1500);
+                        singleTimeout(endGameSingle, 1500);
                     } else {
-                        setTimeout(nextTurnSingle, 1500);
+                        singleTimeout(nextTurnSingle, 1500);
                     }
                     return;
                 }
@@ -2856,7 +2893,9 @@
 
         function drawCardSingle() {
             const player = players.find(p => p.isHuman);
-            if (!player || player.isBankrupt) return;
+            // 이미 탈출했거나 문양 선택 대기 중이면 뽑기 불가 (턴 진행이 갈라지는 버그 방지)
+            if (!player || player.isBankrupt || player.rank !== null) return;
+            if (isSuitPendingSingle()) return;
             if (singlePlayerState.currentPlayerIndex !== players.indexOf(player)) {
                 alert('당신의 턴이 아닙니다!');
                 return;
@@ -2980,7 +3019,8 @@
                 const delay = 1000 + Math.random() * 2000;
 
                 // 왓치독 설정 (5초 안에 AI 턴 안 끝나면 강제 진행)
-                aiTurnWatchdog = setTimeout(() => {
+                if (aiTurnWatchdog) clearTimeout(aiTurnWatchdog);
+                aiTurnWatchdog = singleTimeout(() => {
                     console.error('🚨 AI Turn Watchdog Triggered! Forcing next turn...');
                     const player = players[singlePlayerState.currentPlayerIndex];
                     if (player && !player.isHuman) {
@@ -2990,7 +3030,7 @@
                     nextTurnSingle();
                 }, 5000);
 
-                setTimeout(aiTurnSingle, delay);
+                singleTimeout(aiTurnSingle, delay);
             }
         }
 
@@ -3032,6 +3072,20 @@
 
         let aiTurnWatchdog = null; // AI 턴 안전장치
 
+        // 싱글 판 번호: 시작/재시작 때 증가 → 이전 판에서 예약된 턴 타이머는 실행되지 않음
+        let singleGameGen = 0;
+        function singleTimeout(fn, ms) {
+            const gen = singleGameGen;
+            return setTimeout(() => {
+                if (gen === singleGameGen) fn();
+            }, ms);
+        }
+
+        // 싱글: 7카드를 내고 문양 선택을 기다리는 중인지
+        function isSuitPendingSingle() {
+            return isSinglePlayer && document.getElementById('suit-selector').style.display === 'flex';
+        }
+
         function aiTurnSingle() {
             // 왓치독 해제 (정상 실행)
             if (aiTurnWatchdog) {
@@ -3056,7 +3110,7 @@
                 if (playable.length === 0) {
                     drawCardsForPlayerSingle(player);
                     renderSingle();
-                    setTimeout(nextTurnSingle, 500);
+                    singleTimeout(nextTurnSingle, 500);
                     return;
                 }
 
@@ -3089,7 +3143,7 @@
                     drawCardsForPlayerSingle(player);
                     renderSingle();
                 }
-                setTimeout(nextTurnSingle, 1000);
+                singleTimeout(nextTurnSingle, 1000);
             }
         }
 
@@ -3513,9 +3567,9 @@
                     setMessage(`🎊 ${player.name}님이 ${currentRank}등으로 탈출!`);
                     renderSingle();
                     if (isGameOverSingle()) {
-                        setTimeout(endGameSingle, 1500);
+                        singleTimeout(endGameSingle, 1500);
                     } else {
-                        setTimeout(nextTurnSingle, 1500);
+                        singleTimeout(nextTurnSingle, 1500);
                     }
                     return;
                 }
@@ -3528,7 +3582,7 @@
                     drawCardsForPlayerSingle(player);
                 }
                 renderSingle();
-                setTimeout(nextTurnSingle, 1000);
+                singleTimeout(nextTurnSingle, 1000);
             }
         }
 
@@ -3574,6 +3628,10 @@
                 clearTimeout(aiTurnWatchdog);
                 aiTurnWatchdog = null;
             }
+            // 이전 판의 턴 타이머·카드 선택·문양 팝업 정리
+            singleGameGen++;
+            selectedCards = [];
+            document.getElementById('suit-selector').style.display = 'none';
 
             // 내 카드 영역 다시 보이기
             const bottomSlot = document.getElementById('slot-bottom');
@@ -3634,11 +3692,17 @@
 
             // 첫 턴이 AI라면 실행
             if (!currentPlayer.isHuman) {
-                setTimeout(aiTurnSingle, 1000);
+                singleTimeout(aiTurnSingle, 1000);
             }
         }
 
         // 원본 온라인 함수 백업 (이름 변경용)
+        // 온라인: 보류 중인 7카드 내기(문양 선택 전 임시 저장분)를 버리고 팝업을 닫음
+        function clearPendingSuitOnline() {
+            window.pendingUpdate = null;
+            document.getElementById('suit-selector').style.display = 'none';
+        }
+
         const playSelectedCardsOnlineOriginal = function () {
             console.log('playSelectedCardsOnlineOriginal 호출됨, selectedCards:', selectedCards.length);
 
@@ -3661,6 +3725,9 @@
                 alert('당신의 턴이 아닙니다! (현재 턴: ' + (currentPlayer?.name || '알 수 없음') + ')');
                 return;
             }
+
+            // 새로 카드를 내면 이전에 보류된 7카드 내기는 폐기
+            clearPendingSuitOnline();
 
             const expectedTurnIndex = gameState.currentPlayerIndex;
             const cardsToPlay = selectedCards.map(i => myPlayer.hand[i]);
@@ -3775,7 +3842,10 @@
                 // 임시 저장
                 window.pendingUpdate = {
                     newHand, newDiscardPile, newDeck, newAttackStack, newAttackType,
-                    newSkipTurns, newDirection, nextPlayerIndex, expectedTurnIndex
+                    newSkipTurns, newDirection, nextPlayerIndex, expectedTurnIndex,
+                    // 저장 시점의 덱/버린 더미 장수 (문양 선택 시 상태가 그대로인지 확인용)
+                    baseDeckLen: gameState.deck.length,
+                    baseDiscardLen: gameState.discardPile.length
                 };
                 selectedCards = [];
                 return;
@@ -3822,7 +3892,17 @@
             document.getElementById('suit-selector').style.display = 'none';
             if (window.pendingUpdate) {
                 const { newHand, newDiscardPile, newDeck, newAttackStack, newAttackType,
-                    newSkipTurns, newDirection, nextPlayerIndex, expectedTurnIndex } = window.pendingUpdate;
+                    newSkipTurns, newDirection, nextPlayerIndex, expectedTurnIndex,
+                    baseDeckLen, baseDiscardLen } = window.pendingUpdate;
+
+                // 7을 낸 뒤 게임 상태가 바뀌었으면 옛 덱을 덮어쓰지 않고 폐기 (카드 중복 방지)
+                if (!gameState || gameState.status === 'finished' ||
+                    gameState.currentPlayerIndex !== expectedTurnIndex ||
+                    gameState.deck.length !== baseDeckLen ||
+                    gameState.discardPile.length !== baseDiscardLen) {
+                    window.pendingUpdate = null;
+                    return;
+                }
 
                 // 알림 메시지 생성
                 const suitNames = { 'spade': '♠ 스페이드', 'heart': '♥ 하트', 'diamond': '♦ 다이아몬드', 'club': '♣ 클로버' };
@@ -3866,6 +3946,8 @@
             }
             const myPlayer = players.find(p => p.isMe);
             if (!myPlayer) return;
+            // 카드를 뽑으면 보류 중이던 7카드 내기는 폐기 (옛 덱이 나중에 덮어써지는 버그 방지)
+            clearPendingSuitOnline();
             const expectedTurnIndex = gameState.currentPlayerIndex;
             const cardsToDraw = gameState.attackStack > 0 ? gameState.attackStack : 1;
             const newDeck = [...gameState.deck];
