@@ -7,7 +7,7 @@
     <meta name="google-adsense-account" content="ca-pub-8327957315661594">
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8327957315661594"
         crossorigin="anonymous"></script>
-    <title>원카드 온라인 v3.0.6 🃏</title>
+    <title>원카드 온라인 v3.0.7 🃏</title>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
 
     <!-- Firebase SDK -->
@@ -845,9 +845,10 @@
                 height: 500px;
             }
 
-            .card {
-                width: 40px;
-                height: 56px;
+            .player-slot.bottom .card:not(.opponent-card) {
+                /* 내 손패만 축소 (기본 .card의 !important보다 우선해야 적용됨). 상대 카드·버린 카드 크기는 기존 유지 */
+                width: 40px !important;
+                height: 56px !important;
             }
 
             /* 🚀 [모바일 개선] 내 카드 영역 넓이 확장 */
@@ -981,7 +982,7 @@
     <!-- 로비 화면 -->
     <div class="lobby-container" id="lobby-screen">
         <h2>🎮 게임 로비</h2>
-        <div class="version-badge">v3.0.6</div>
+        <div class="version-badge">v3.0.7</div>
 
         <div id="main-menu">
             <div class="input-group">
@@ -1138,19 +1139,33 @@
             appId: "1:751954902270:web:aab0b4edafc91ee0d679af",
             measurementId: "G-NEVTYKXZ0T"
         };
-        firebase.initializeApp(firebaseConfig);
-        const database = firebase.database();
-        const auth = firebase.auth();
+        // Firebase 스크립트가 막혀도(광고 차단기·오프라인 등) 싱글 플레이는 동작하도록 초기화를 격리
+        let database = null;
+        let auth = null;
+        try {
+            firebase.initializeApp(firebaseConfig);
+            database = firebase.database();
+            auth = firebase.auth();
 
-        // 익명 로그인 자동 수행 (DB 권한 해결용)
-        auth.signInAnonymously()
-            .then(() => {
-                console.log('Firebase Auth: Signed in anonymously');
-            })
-            .catch((error) => {
-                console.error('Firebase Auth Error:', error);
-                alert('서버 인증 실패: ' + error.message);
-            });
+            // 익명 로그인 자동 수행 (DB 권한 해결용)
+            auth.signInAnonymously()
+                .then(() => {
+                    console.log('Firebase Auth: Signed in anonymously');
+                })
+                .catch((error) => {
+                    console.error('Firebase Auth Error:', error);
+                    alert('서버 인증 실패: ' + error.message);
+                });
+        } catch (error) {
+            console.error('Firebase 초기화 실패 — 온라인 기능 비활성:', error);
+        }
+
+        // 온라인 기능 사용 가능 여부 (불가하면 안내)
+        function ensureOnlineAvailable() {
+            if (database && auth) return true;
+            alert('온라인 서버에 연결할 수 없습니다. (싱글 플레이는 가능합니다)');
+            return false;
+        }
 
         // 게임 상태
         let myPlayerId = null;
@@ -1569,12 +1584,13 @@
             window.myNickname = nick;
             try { myNickname = nick; } catch (e) { console.warn('myNickname update failed', e); }
 
-            if (!firebase.auth().currentUser) {
+            if (!ensureOnlineAvailable()) return;
+            if (!auth.currentUser) {
                 console.log('createRoom: No authenticated user');
                 alert('서버 연결 중입니다. 잠시 후 다시 시도해주세요. (인증 대기)');
                 return;
             }
-            console.log('createRoom: Auth check passed', firebase.auth().currentUser.uid);
+            console.log('createRoom: Auth check passed', auth.currentUser.uid);
 
             myPlayerId = generatePlayerId();
             currentRoomCode = generateRoomCode();
@@ -1619,7 +1635,8 @@
                 return;
             }
 
-            if (!firebase.auth().currentUser) {
+            if (!ensureOnlineAvailable()) return;
+            if (!auth.currentUser) {
                 alert('서버 연결 중입니다. 잠시 후 다시 시도해주세요. (인증 대기)');
                 return;
             }
@@ -1839,8 +1856,13 @@
                 if ((roomData.status === 'playing' || roomData.status === 'finished') && roomData.gameState) {
                     gameState = roomData.gameState;
                     // Firebase는 빈 배열을 저장하지 않고 키를 지움 → 덱이 0장이면 undefined로 돌아옴
-                    if (!Array.isArray(gameState.deck)) gameState.deck = [];
-                    if (!Array.isArray(gameState.discardPile)) gameState.discardPile = [];
+                    // 서버 데이터는 신뢰하지 않음: 정상 카드만 남기고(HTML 주입 방지), 배열이 아니면 빈 배열
+                    gameState.deck = sanitizeCardList(gameState.deck);
+                    gameState.discardPile = sanitizeCardList(gameState.discardPile);
+                    // 자리 순서(인덱스)가 턴 번호이므로 잘못된 항목은 빼지 않고 빈 자리로 둠
+                    gameState.playerOrder = Array.isArray(gameState.playerOrder)
+                        ? gameState.playerOrder.map(pid => (typeof pid === 'string' ? pid : ''))
+                        : [];
                     // 보류 중인 7카드 내기는 내 턴이 아니게 되거나 게임이 끝나면 무효
                     if (window.pendingUpdate &&
                         (gameState.status === 'finished' ||
@@ -1862,7 +1884,7 @@
                             id: pid,
                             name: pData.name || '알 수 없음',
                             safeName: escapeHtml(pData.name || '알 수 없음'),
-                            hand: handData || [],
+                            hand: sanitizeCardList(handData),
                             isMe: pid === myPlayerId,
                             connected: hasPlayerData ? pData.connected !== false : false,
                             isBankrupt: hasPlayerData ? (pData.isBankrupt || false) : true,
@@ -1874,7 +1896,19 @@
                     if (maybeAutoSkipInactiveTurn(roomData)) {
                         return;
                     }
+                    // 턴·내 손패·버린 더미·상태가 그대로면(다른 사람 접속 상태 변화 등) 고르던 카드 선택 유지
+                    const meNow = players.find(p => p.isMe);
+                    const myHandKey = meNow ? meNow.hand.map(c => c.suit + c.value).join(',') : '-';
+                    const selectionKey = `${gameState.status}:${gameState.currentPlayerIndex}:` +
+                        `${myHandKey}:${gameState.discardPile.length}`;
+                    const keepSelection = !document.getElementById('game-screen').classList.contains('hidden') &&
+                        window.lastSelectionKey === selectionKey;
+                    const keptSelection = keepSelection ? selectedCards : [];
+                    window.lastSelectionKey = selectionKey;
+                    // 새 판이 시작되면 결과 효과음 재생 기록 초기화
+                    if (gameState.status === 'playing') window.gameOverSoundPlayed = false;
                     showGameScreen();
+                    selectedCards = keptSelection;
                     render();
 
                     // 전역 알림 표시 (무늬 변경 등)
@@ -2106,6 +2140,21 @@
             });
         }
 
+        // 서버에서 받은 카드 목록 정규화: 정상 무늬·숫자 조합만 통과, 화면에 쓰는 필드만 남김
+        const VALID_CARD_SUITS = ['spade', 'heart', 'diamond', 'club'];
+        const VALID_CARD_VALUES = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+        function sanitizeCardList(list) {
+            if (!Array.isArray(list)) return [];
+            return list.filter(c => c && (
+                (VALID_CARD_SUITS.includes(c.suit) && VALID_CARD_VALUES.includes(c.value)) ||
+                ((c.suit === 'black-joker' || c.suit === 'color-joker') && c.value === 'JOKER')
+            )).map(c => {
+                const clean = { suit: c.suit, value: c.value };
+                if (typeof c.drawnAt === 'number') clean.drawnAt = c.drawnAt;
+                return clean;
+            });
+        }
+
         function createDeck() {
             const suits = ['spade', 'heart', 'diamond', 'club'];
             const values = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
@@ -2166,10 +2215,14 @@
         }
 
         function showGameScreen() {
+            const gameScreenEl = document.getElementById('game-screen');
+            const wasHidden = gameScreenEl.classList.contains('hidden');
             document.getElementById('lobby-screen').classList.add('hidden');
-            document.getElementById('game-screen').classList.remove('hidden');
-            // 게임 시작 시 스크롤 최하단 이동
-            setTimeout(() => window.scrollTo(0, document.body.scrollHeight), 100);
+            gameScreenEl.classList.remove('hidden');
+            // 게임 화면에 처음 들어올 때만 스크롤 최하단 이동 (온라인 이벤트마다 화면이 튀지 않게)
+            if (wasHidden) {
+                setTimeout(() => window.scrollTo(0, document.body.scrollHeight), 100);
+            }
 
             // 내 카드 영역 다시 표시 (게임 종료 후 재시작 시)
             const bottomSlot = document.getElementById('slot-bottom');
@@ -2277,7 +2330,6 @@
                 const isTop = i === discardCards.length - 1;
 
                 let valueClass = `val-${card.value}`;
-                if (card.symbol) valueClass += ` ${card.symbol}`;
 
                 return `
                     <div class="card ${card.suit} ${valueClass}"
@@ -2345,9 +2397,10 @@
             const winnerName = winnerData ? winnerData.name : '승자';
             const isMe = winnerId === myPlayerId;
 
-            // 승패 사운드 재생
-            if (!isMe) {
+            // 승패 사운드 재생 (한 판에 한 번만 — 종료 후 방 이벤트마다 반복되던 문제)
+            if (!isMe && !window.gameOverSoundPlayed) {
                 playGameOverSound();
+                window.gameOverSoundPlayed = true;
             }
 
             let resultHtml = `
@@ -2392,7 +2445,7 @@
 
             if (card.suit === 'black-joker' || card.suit === 'color-joker') return true;
             if (card.suit === gameState.currentSuit) return true;
-            if (card.value === topCard.value) return true;
+            if (topCard && card.value === topCard.value) return true;
 
             return false;
         }
@@ -2736,6 +2789,15 @@
                 renderSingle();
                 return;
             }
+            // 선택 해제로 첫 카드가 바뀌었을 수 있음 → 낼 수 있는 카드를 맨 앞으로, 하나도 없으면 거부
+            const leadIdx = cards.findIndex(c => canPlayCardSingle(c));
+            if (leadIdx < 0 || cards.some(c => c.value !== cards[0].value)) {
+                showNotification('낼 수 없는 카드입니다!');
+                selectedCards = [];
+                renderSingle();
+                return;
+            }
+            if (leadIdx > 0) cards.unshift(cards.splice(leadIdx, 1)[0]);
 
             selectedCards.sort((a, b) => b - a).forEach(i => player.hand.splice(i, 1));
             cards.forEach(card => singlePlayerState.discardPile.push(card));
@@ -3468,6 +3530,7 @@
 
             return mcSilenced(() => {
                 const snap = mcSnapshot();
+                try {
                 const K = 32; // 후보당 롤아웃 수
                 let best = candidates[0], bestWins = -1;
                 for (const cand of candidates) {
@@ -3487,8 +3550,11 @@
                     }
                     if (wins > bestWins) { bestWins = wins; best = cand; }
                 }
-                mcRestore(snap);
                 return best;
+                } finally {
+                    // 롤아웃 중 예외가 나도 실제 판 상태는 반드시 복원
+                    mcRestore(snap);
+                }
             });
         }
 
@@ -3588,6 +3654,11 @@
 
 
         function endGameSingle() {
+            // 탈출로 끝난 경우 남은 1명에게 마지막 등수 부여 ("진행중" 표시 방지)
+            const survivors = players.filter(p => !p.isBankrupt && p.rank === null);
+            if (survivors.length === 1) {
+                survivors[0].rank = players.filter(p => p.rank !== null).length + 1;
+            }
             renderSingle();
 
             // 내 카드 영역 숨기기 (게임 종료 시 버튼과 겹침 방지)
@@ -3661,6 +3732,7 @@
                 for (let i = 0; i < 5; i++) {
                     p.hand.push(singlePlayerState.deck.pop());
                 }
+                sortHand(p.hand); // 첫 판과 같게 정렬
             });
 
             // 첫 카드
@@ -3731,6 +3803,15 @@
 
             const expectedTurnIndex = gameState.currentPlayerIndex;
             const cardsToPlay = selectedCards.map(i => myPlayer.hand[i]);
+            // 선택 해제로 첫 카드가 바뀌었을 수 있음 → 낼 수 있는 카드를 맨 앞으로, 하나도 없으면 거부
+            const leadIdxOnline = cardsToPlay.findIndex(c => c && canPlayCard(c));
+            if (leadIdxOnline < 0 || cardsToPlay.some(c => !c || c.value !== cardsToPlay[0].value)) {
+                showNotification('낼 수 없는 카드입니다!');
+                selectedCards = [];
+                render();
+                return;
+            }
+            if (leadIdxOnline > 0) cardsToPlay.unshift(cardsToPlay.splice(leadIdxOnline, 1)[0]);
             const newHand = myPlayer.hand.filter((_, i) => !selectedCards.includes(i));
 
             // 게임 상태 업데이트
@@ -3976,7 +4057,8 @@
 
             // ⚠️ 2초 후 하이라이트 제거를 위해 리렌더링 (온라인 원본)
             setTimeout(() => {
-                render();
+                // 그 사이 게임이 끝났으면 결과 화면·재시작 버튼을 덮어쓰지 않음
+                if (gameState && gameState.status === 'playing') render();
             }, 2100);
             let nextPlayerIndex = (gameState.currentPlayerIndex + gameState.direction + players.length) % players.length;
             let safety = 0;
@@ -3992,6 +4074,12 @@
             // 파산 체크 (15장 초과)
             const BANKRUPT_LIMIT = 15;
             let isBankrupt = newHand.length > BANKRUPT_LIMIT;
+
+            // 파산한 손패는 덱으로 돌려놓고 섞음 (싱글과 동일, 카드가 게임에서 사라지지 않게)
+            if (isBankrupt) {
+                newDeck.push(...newHand.map(({ drawnAt, ...c }) => c));
+                shuffle(newDeck);
+            }
 
             const updates = {
                 deck: newDeck,
@@ -4089,6 +4177,21 @@
         window.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 try {
+                    // 키를 누르고 있을 때 생기는 자동 반복 입력은 무시 (강제 드로우 오작동 방지)
+                    if (e.repeat) return;
+                    // 버튼·입력창에 포커스가 있으면 그 요소의 기본 동작(클릭 등)에 맡김
+                    // ('취소' 버튼에서 Enter가 카드 내기로 바뀌거나 문양 버튼 클릭이 취소되던 문제)
+                    // (숨겨진 버튼에 포커스만 남은 경우는 제외 — 단축키가 계속 막히지 않게)
+                    const focusedControl = e.target && e.target.closest
+                        ? e.target.closest('button, input, textarea, select, a') : null;
+                    if (focusedControl && focusedControl.getClientRects().length > 0) {
+                        return;
+                    }
+                    // 7카드 문양 선택 대기 중에는 단축키 비활성 (문양 버튼으로만 진행)
+                    if (isSuitPendingSingle() || (!isSinglePlayer && window.pendingUpdate)) {
+                        return;
+                    }
+
                     // 게임 화면 표시 여부 우선 확인
                     const gameScreen = document.getElementById('game-screen');
                     if (!gameScreen || gameScreen.classList.contains('hidden')) {
@@ -4144,9 +4247,13 @@
                             }
 
                             if (hasPlayableCard) {
-                                // 1초 이내에 다시 눌렀는지 확인 (강제 드로우)
+                                // 1초 이내에 같은 턴에서 다시 눌렀는지 확인 (강제 드로우)
+                                // 턴이 바뀌면(J/Q로 내 턴이 곧바로 다시 온 경우 포함) 이전 경고는 무효
                                 const now = Date.now();
-                                if (window.lastEnterPressTime && (now - window.lastEnterPressTime < 1000)) {
+                                const st = isSinglePlayer ? singlePlayerState : gameState;
+                                const turnKey = `${st.currentPlayerIndex}:${st.discardPile.length}:${myHand.length}`;
+                                if (window.lastEnterPressTime && (now - window.lastEnterPressTime < 1000) &&
+                                    window.lastEnterTurnKey === turnKey) {
                                     // 더블 엔터 -> 강제 드로우
                                     drawCardOnline();
                                     window.lastEnterPressTime = 0;
@@ -4154,6 +4261,7 @@
                                     // 첫 번째 엔터 -> 경고 메시지
                                     showNotification('카드를 낼 수 있습니다! 드로우하려면 엔터를 한 번 더 누르세요.', 'warning');
                                     window.lastEnterPressTime = now;
+                                    window.lastEnterTurnKey = turnKey;
                                 }
                                 return;
                             }
