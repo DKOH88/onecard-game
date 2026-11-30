@@ -7,7 +7,7 @@
     <meta name="google-adsense-account" content="ca-pub-8327957315661594">
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8327957315661594"
         crossorigin="anonymous"></script>
-    <title>원카드 온라인 v3.1.2 🃏</title>
+    <title>원카드 온라인 v3.1.3 🃏</title>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
 
     <!-- Firebase SDK -->
@@ -930,9 +930,9 @@
             }
         }
 
-        /* 321~380px: 왼쪽 아래 고정 덱(30~83px)과 가운데 정렬된 '카드 내기·취소'가 겹쳐 덱을 누르면 카드가 나가던 문제
+        /* 380px 이하(320px 초과): 왼쪽 아래 고정 덱(30~83px)과 가운데 정렬된 '카드 내기·취소'가 겹쳐 덱을 누르면 카드가 나가던 문제
            → 버튼 묶음을 오른쪽에 붙여 덱과 떨어뜨림 (320px 이하는 덱이 중앙 흐름에 있어 해당 없음) */
-        @media (min-width: 321px) and (max-width: 380px) {
+        @media (max-width: 380px) {
             .action-buttons {
                 left: auto;
                 right: 8px;
@@ -943,6 +943,21 @@
                 padding: 14px 10px;
                 min-width: 84px;
                 white-space: nowrap;
+            }
+        }
+        /* 320px 이하는 덱이 중앙 흐름에 있어 원래 가운데 배치로 되돌림
+           (경계를 '321px부터'로 두면 320.5px 같은 소수 폭에서 두 규칙 모두 빠져 다시 겹침) */
+        @media (max-width: 320px) {
+            .action-buttons {
+                left: 50%;
+                right: auto;
+                transform: translateX(-50%);
+                gap: 15px;
+            }
+            .action-buttons button {
+                padding: 14px 28px;
+                min-width: 100px;
+                white-space: normal;
             }
         }
 
@@ -1050,7 +1065,7 @@
     <!-- 로비 화면 -->
     <div class="lobby-container" id="lobby-screen">
         <h2>🎮 게임 로비</h2>
-        <div class="version-badge">v3.1.2</div>
+        <div class="version-badge">v3.1.3</div>
 
         <div id="main-menu">
             <div class="input-group">
@@ -1271,7 +1286,8 @@
                 });
             } catch (e) { console.warn('serverTimeOffset watch failed', e); serverTimeReady = true; }
         }
-        // 서버 시각 차이를 받을 때까지(최대 maxMs) 기다림 — 받기 전에 만든 방은 기기 시계로 저장되므로
+        // 서버 시각 차이를 받을 때까지 기다림 — 받기 전에 만든 방은 기기 시계로 저장되므로
+        // (maxMs를 주지 않으면 제한 없이 기다림: 연결이 없으면 어차피 방을 만들 수 없고, 연결되면 곧바로 도착함)
         function whenServerTimeReady(maxMs) {
             watchServerTimeOffset();
             if (serverTimeReady) return Promise.resolve();
@@ -1279,7 +1295,7 @@
                 let settled = false;
                 const done = () => { if (settled) return; settled = true; resolve(); };
                 serverTimeWaiters.push(done);
-                setTimeout(done, maxMs);
+                if (Number.isFinite(maxMs)) setTimeout(done, maxMs);
             });
         }
 
@@ -1567,6 +1583,12 @@
             }
         })();
 
+        // 전역 닉네임 반영 (TDZ 방지 위해 window 속성도 설정)
+        function setMyNickname(nick) {
+            window.myNickname = nick;
+            try { myNickname = nick; } catch (e) { console.warn('myNickname update failed', e); }
+        }
+
         // 첫 바닥에서 뺀 특수 카드를 덱의 무작위 위치로 되돌림 (맨 밑에 모아 두면 마지막 드로우로 고정되는 편향이 생김)
         // 맨 위(배열 끝)에는 넣지 않아 다음 뽑기에서 같은 카드가 다시 나오지 않음
         function returnCardToDeckRandomly(deck, card) {
@@ -1756,9 +1778,7 @@
                 alert('닉네임을 입력해주세요!');
                 return;
             }
-            // 전역 변수 업데이트 (TDZ 방지 위해 window 속성도 설정)
-            window.myNickname = nick;
-            try { myNickname = nick; } catch (e) { console.warn('myNickname update failed', e); }
+            // (전역 닉네임은 방에 실제로 들어간 뒤에 반영 — 연타한 다른 이름이 알림 이름을 바꾸지 않게)
 
             if (!ensureOnlineAvailable()) return;
             if (!auth.currentUser) {
@@ -1811,8 +1831,8 @@
                 });
             };
 
-            // 서버 시각 차이를 받은 뒤 만듦 (만든 시각·자리 시각이 기기 시계로 저장되지 않게, 최대 1.5초)
-            whenServerTimeReady(1500).then(() => tryCreate(5)).then(({ ref, code }) => {
+            // 서버 시각 차이를 받은 뒤 만듦 (만든 시각·자리 시각이 기기 시계로 저장되지 않게)
+            whenServerTimeReady().then(() => tryCreate(5)).then(({ ref, code }) => {
                 // 응답 전에 다른 화면으로 갔으면(싱글 시작 등) 내가 만든 빈 대기실만 정리
                 // (경로만 보고 지우면 같은 코드로 새로 만든 남의 방까지 지움)
                 if (isStale()) {
@@ -1823,13 +1843,17 @@
                         const others = Object.keys(room.players || {}).filter(pid => pid !== creatorId);
                         if (others.length === 0) return null; // 나만 있던 방 → 삭제
                         delete room.players[creatorId];
-                        room.host = pickNextHost(room.players);
+                        // 남은 사람이 모두 첫 접속 확인 중이면 온라인 후보가 없음 → 가장 먼저 온 사람에게 방장을 넘겨
+                        // 방장 키가 비지 않게 (비면 버려진 방으로 판정돼 남의 방 만들기에 덮일 수 있음)
+                        room.host = pickNextHost(room.players) ||
+                            others.slice().sort((a, b) => (Number(room.players[a].joinedAt) || 0) - (Number(room.players[b].joinedAt) || 0))[0];
                         return room;
                     }).catch(() => {});
                     return;
                 }
                 currentRoomCode = code;
                 roomRef = ref;
+                setMyNickname(nick); // 실제로 만든 자리의 이름
                 showWaitingRoom();
                 listenToRoom();
                 setupDisconnectHandler();
@@ -1850,9 +1874,7 @@
                 alert('닉네임을 입력해주세요!');
                 return;
             }
-            // 전역 변수 업데이트
-            window.myNickname = nick;
-            try { myNickname = nick; } catch (e) { console.warn('myNickname update failed', e); }
+            // (전역 닉네임은 방에 실제로 들어간 뒤에 반영 — 연타한 다른 이름이 알림 이름을 바꾸지 않게)
 
             // 정확히 숫자 4자리만 허용 ('12.3' 같은 값은 Firebase 경로 예외로 멈춤)
             if (!/^\d{4}$/.test(roomCode)) {
@@ -1938,6 +1960,7 @@
                         return;
                     }
                     document.getElementById('join-form').classList.add('hidden');
+                    setMyNickname(nick); // 실제로 앉은 자리의 이름
                     showWaitingRoom();
                     listenToRoom();
                     setupDisconnectHandler();
@@ -1997,8 +2020,10 @@
 
         // 아직 한 번도 온라인 표시가 안 된 새 자리(만든 지 1분 이내) — 자리는 오프라인으로 생성되기 때문
         function isPendingSeat(seat) {
-            return !!seat && seat.connected === false && !seat.seenOnline &&
-                serverNow() - (Number(seat.joinedAt) || 0) < 60000;
+            if (!seat || seat.connected !== false || seat.seenOnline) return false;
+            const age = serverNow() - (Number(seat.joinedAt) || 0);
+            // 시계가 틀린 기기가 미래 시각으로 만든 자리도 유예는 최대 약 2분까지만
+            return age < 60000 && age > -60000;
         }
 
         // 방장 자리가 살아 있는지: 온라인이거나, 방금 만들어 온라인 표시 전인 자리
@@ -2204,16 +2229,21 @@
                 // 정원 확인이 필요한 대기실 자리: 한 번 온라인이었다가 돌아오는 자리, 또는 1분 유예가 지나 정원에서 빠졌던 첫 접속
                 // (유예 중인 첫 접속은 참가 때 이미 정원에 셈 → 자리 단위로 가볍게)
                 const needsSeatCheck = s => !!s && (s.seenOnline || !isPendingSeat(s));
+                // 유예가 곧 끝나는 첫 접속도 방 단위로 (자리 단위로 보낸 쓰기가 늦게 닿는 사이 유예가 끝나
+                // 다른 사람이 마지막 자리를 받으면 7명이 될 수 있음 — 10초 여유)
+                const graceEndingSoon = s => !!s && !s.seenOnline &&
+                    serverNow() - (Number(s.joinedAt) || 0) > 50000;
                 const lastRoom = window.lastRoomData;
                 const lastSeat = lastRoom && lastRoom.players ? lastRoom.players[pid] : null;
-                if (lastRoom && lastRoom.status === 'waiting' && needsSeatCheck(lastSeat)) {
+                if (lastRoom && lastRoom.status === 'waiting' && (needsSeatCheck(lastSeat) || graceEndingSoon(lastSeat))) {
                     let full = false;
                     return room.transaction(r => {
+                        full = false; // null 분기보다 먼저 (마지막 실행이 null이면 앞 실행의 판정이 남지 않게)
                         if (r === null) return null; // 빈 캐시 첫 실행 → 서버 값으로 다시 확인
-                        full = false;
                         const seat = r.players && r.players[pid];
                         if (!isRealSeat(seat) || leavingRoom || seat.connected === true) return;
-                        if (r.status === 'waiting' && needsSeatCheck(seat)) {
+                        // 방 단위로 왔으면 대기실 정원은 항상 확인 (유예 중인 내 자리는 다른 사람 수에 안 들어감)
+                        if (r.status === 'waiting') {
                             const others = Object.entries(r.players).filter(([id, p]) => id !== pid && p &&
                                 (p.connected !== false || isPendingSeat(p))).length;
                             // 바꾸지 않은 값을 돌려줘 서버 값과 비교되게 함 (로컬 캐시만 보고 바로 내보내지 않게)
@@ -2517,6 +2547,11 @@
         let startInFlight = false;
         function startOnlineGame() {
             if (!isHost || !roomRef || startInFlight) return;
+            // 이미 연결이 끊긴 상태면 보내지 않음 (응답이 안 와 '확인 중'으로 계속 잠기지 않게, 재시작과 동일)
+            if (!presenceOnline) {
+                showNotification('서버 연결이 끊겨 있어요. 연결된 뒤 다시 눌러 주세요.');
+                return;
+            }
             startInFlight = true;
             let refusal = null;
             refreshStartButton(); // '시작 확인 중' 표시·잠금
@@ -3093,6 +3128,7 @@
         }
 
         function showGameResult(winnerId, playersData) {
+            clearEnterDrawPrompt(); // 내 행동 없이 끝났어도 'Enter 한 번 더' 안내는 결과 위에 남기지 않음
             // 내 카드 영역 숨기기 (게임 종료 시 버튼과 겹침 방지)
             const bottomSlot = document.getElementById('slot-bottom');
             if (bottomSlot) bottomSlot.style.display = 'none';
@@ -3342,7 +3378,7 @@
                     }
 
                     if (options.finalizeRanking) {
-                        finalizeRankingInRoom(currentRoom, actorId, !!updates.lastAction);
+                        finalizeRankingInRoom(currentRoom, actorId, !!updates.lastAction, options.stalemateOnly === true);
                         // 서버 최신 상태로 다시 계산해 보니 바뀐 게 없으면 쓰지 않음 (변경 표시만 바뀌어 다른 사람 행동이 거부되지 않게)
                         if (Object.keys(updates).length === 0 && currentRoom.gameState.status === statusBefore &&
                             currentRoom.gameState.lastActionId === lastActionIdBefore) {
@@ -3586,6 +3622,7 @@
         }
 
         function playSelectedCardsSingle() {
+            if (isGameOverSingle()) return; // 끝난 판에서는 내지 않음
             // 7카드 문양 선택 대기 중에는 재클릭 무시 (팝업이 닫혀 멈추는 버그 방지)
             if (isSuitPendingSingle()) return;
 
@@ -3765,6 +3802,7 @@
         }
 
         function drawCardSingle() {
+            if (isGameOverSingle()) return; // 끝난 판(교착 종료 포함)에서 Enter 등으로 뽑지 않음
             const player = players.find(p => p.isHuman);
             // 이미 탈출했거나 문양 선택 대기 중이면 뽑기 불가 (턴 진행이 갈라지는 버그 방지)
             if (!player || player.isBankrupt || player.rank !== null) return;
@@ -3882,8 +3920,11 @@
             }
 
             if (isGameOverSingle()) {
-                const survivor = players.find(p => !p.isBankrupt && p.rank === null);
-                if (survivor) survivor.rank = players.filter(p => p.rank !== null).length + 1;
+                // 교착 종료면 남은 사람에게 등수를 주지 않음 (그 시점 등수 유지)
+                if (!singlePlayerState.stalemate) {
+                    const survivor = players.find(p => !p.isBankrupt && p.rank === null);
+                    if (survivor) survivor.rank = players.filter(p => p.rank !== null).length + 1;
+                }
                 endGameSingle();
                 return;
             }
@@ -4637,10 +4678,6 @@
             document.getElementById('suit-selector').style.display = 'none';
         }
 
-        // 온라인 등수제 (싱글과 동일): 손패를 다 내면 등수를 매기고 게임은 계속,
-        // 남은 사람이 1명 이하가 되면 마지막 사람에게 다음 등수를 주고 종료. 재시작 선(winner) = 1등.
-        // updateGameState 트랜잭션 안에서 이번 행동이 적용된 최신 방 상태(room)로 계산한다.
-        // appendToActionMsg: 이번 행동이 알림 문구(예: 7 문양 변경)를 함께 보냈으면 그 뒤에 이어 붙임
         // 교착 판정 (온라인·싱글 공통): 덱이 비었고 버린 더미도 맨 위 1장뿐이라 섞을 수 없고, 공격·'아무 무늬'가 아닌데
         // 남은 사람 전원의 손패에 낼 수 있는 카드(조커·같은 무늬·같은 숫자)가 하나도 없으면 아무도 진행할 수 없음
         function isStalemateState(st, handLists) {
@@ -4655,7 +4692,13 @@
                 c.suit !== st.currentSuit && !(top && c.value === top.value)));
         }
 
-        function finalizeRankingInRoom(room, actorId, appendToActionMsg) {
+        // 온라인 등수제 (싱글과 동일): 손패를 다 내면 등수를 매기고 게임은 계속,
+        // 남은 사람이 1명 이하가 되면 마지막 사람에게 다음 등수를 주고 종료. 재시작 선(winner) = 1등.
+        // updateGameState 트랜잭션 안에서 이번 행동이 적용된 최신 방 상태(room)로 계산한다.
+        // appendToActionMsg: 이번 행동이 알림 문구(예: 7 문양 변경)를 함께 보냈으면 그 뒤에 이어 붙임
+        // stalemateOnly: 덱이 빈 상태의 일반 뽑기처럼 '교착인지 확인만' 하는 요청 — 교착이 아니면 등수·종료를 건드리지 않음
+        // (남은 사람이 1명이어도 여기서 끝내면 '잠깐 끊김' 복귀 대기 예외를 건너뛰게 됨)
+        function finalizeRankingInRoom(room, actorId, appendToActionMsg, stalemateOnly) {
             const gs = room && room.gameState;
             if (!gs) return;
             room.players = room.players || {};
@@ -4679,6 +4722,7 @@
                 !ps[pid].isBankrupt && !ps[pid].rank && handLen(pid) > 0);
             // 교착: 덱도 섞을 카드도 없고 남은 사람 전원이 낼 카드가 없으면 그 시점 등수를 유지하고 종료 (남은 사람은 등수 없음)
             const stalemate = active.length >= 2 && isStalemateState(gs, active.map(pid => hands[pid]));
+            if (stalemateOnly && !stalemate) return;
             if (active.length <= 1 || stalemate) {
                 if (active.length === 1) ps[active[0]].rank = ++ranked;
                 gs.status = 'finished';
@@ -4690,8 +4734,9 @@
                 }
                 gs.winner = order.find(pid => ps[pid] && ps[pid].rank === 1) || null; // 아무도 등수가 없으면 무승부
                 // 종료 당시 연결이 끊겨 있던 사람 (나중에 다시 접속해도 결과표의 사유가 바뀌지 않게)
+                // 전원의 종료 당시 접속 여부를 true/false로 남김 (전원 온라인이어도 기록이 남아, 나중에 나간 사람이 '연결 끊김'으로 바뀌지 않게)
                 const discAtFinish = {};
-                order.forEach(pid => { if (pid && ps[pid] && ps[pid].connected === false) discAtFinish[pid] = true; });
+                order.forEach(pid => { if (pid && ps[pid]) discAtFinish[pid] = ps[pid].connected === false; });
                 gs.disconnectedAtFinish = Object.keys(discAtFinish).length > 0 ? discAtFinish : null;
             }
         }
@@ -5043,7 +5088,8 @@
                 ...stamp,
                 expectedActive: activeKey,
                 actorId: myPlayerId,
-                finalizeRanking: isBankrupt || mayStalemate
+                finalizeRanking: isBankrupt || mayStalemate,
+                stalemateOnly: !isBankrupt && mayStalemate // 파산이 아니면 교착일 때만 끝냄
             }).then(committed => {
                 // 파산 안내는 반영된 뒤에 (alert가 전송을 막지 않게)
                 if (committed && isBankrupt) showNotification('카드가 15장을 초과하여 파산했습니다! 😱');
@@ -5108,6 +5154,9 @@
         }
         // 새로고침/뒤로가기 방지
         window.addEventListener('beforeunload', (e) => {
+            // 앱이 이미 나가기를 확정해 직접 새로고침하는 중이면 묻지 않음
+            // (여기서 '머무르기'를 누르면 구독이 끊긴 화면에 갇힘 — 나가기 확인·같은 코드 새 방 감지 후)
+            if (leavingRoom) return;
             // 게임 화면이 보이고, 게임이 종료되지 않았을 때만 경고
             const gameScreen = document.getElementById('game-screen');
             const isPlaying = gameScreen && !gameScreen.classList.contains('hidden');
@@ -5129,6 +5178,8 @@
         });
 
         // 키보드 단축키 (Enter)
+        // 'Enter 한 번 더 → 드로우' 허용 시간 = 안내 표시 시간 (안내가 보이는 동안에는 항상 동작)
+        const ENTER_DRAW_WINDOW_MS = 1200;
         window.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 try {
@@ -5138,6 +5189,8 @@
                     if (isAnyModalOpen()) return;
                     // 온라인 결과 화면(판 종료) 등 진행 중이 아니면 단축키 비활성
                     if (!isSinglePlayer && (!gameState || gameState.status !== 'playing')) return;
+                    // 싱글도 끝난 판(결과 화면)에서는 단축키 비활성
+                    if (isSinglePlayer && isGameOverSingle()) return;
                     // 버튼·입력창에 포커스가 있으면 그 요소의 기본 동작(클릭 등)에 맡김
                     // ('취소' 버튼에서 Enter가 카드 내기로 바뀌거나 문양 버튼 클릭이 취소되던 문제)
                     // (숨겨진 버튼에 포커스만 남은 경우는 제외 — 단축키가 계속 막히지 않게)
@@ -5210,10 +5263,12 @@
                             if (hasPlayableCard) {
                                 // 1초 이내에 같은 턴에서 다시 눌렀는지 확인 (강제 드로우)
                                 // 턴이 바뀌면(J/Q로 내 턴이 곧바로 다시 온 경우 포함) 이전 경고는 무효
-                                const now = Date.now();
+                                // 기기 시계가 바뀌어도 간격이 틀어지지 않게 단조 시계 사용
+                                const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
                                 const st = isSinglePlayer ? singlePlayerState : gameState;
                                 const turnKey = `${st.currentPlayerIndex}:${st.discardPile.length}:${myHand.length}`;
-                                if (window.lastEnterPressTime && (now - window.lastEnterPressTime < 1000) &&
+                                if (window.lastEnterPressTime && (now - window.lastEnterPressTime >= 0) &&
+                                    (now - window.lastEnterPressTime < ENTER_DRAW_WINDOW_MS) &&
                                     window.lastEnterTurnKey === turnKey) {
                                     // 더블 엔터 -> 강제 드로우 (이전 안내는 지움)
                                     clearGameNotification();
@@ -5221,7 +5276,7 @@
                                     drawCardOnline();
                                 } else {
                                     // 첫 번째 엔터 -> 경고 메시지
-                                    showNotification('카드를 낼 수 있습니다! 1초 안에 엔터를 한 번 더 누르면 드로우합니다.', 1200);
+                                    showNotification('카드를 낼 수 있습니다! 1초 안에 엔터를 한 번 더 누르면 드로우합니다.', ENTER_DRAW_WINDOW_MS);
                                     window.enterDrawPromptShown = true;
                                     window.lastEnterPressTime = now;
                                     window.lastEnterTurnKey = turnKey;
