@@ -7,7 +7,7 @@
     <meta name="google-adsense-account" content="ca-pub-8327957315661594">
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8327957315661594"
         crossorigin="anonymous"></script>
-    <title>원카드 온라인 v3.0.9 🃏</title>
+    <title>원카드 온라인 v3.1.0 🃏</title>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
 
     <!-- Firebase SDK -->
@@ -896,6 +896,12 @@
                 inset: auto;
                 bottom: auto;
                 left: auto;
+                z-index: 101; /* 내 손패 영역(100)보다만 위 (덱 클릭 보장, 좌우 상대와는 아래 배치로 안 겹침) */
+            }
+            /* 덱을 버린 더미 아래에 놓아 좌우 상대 라벨과 겹치지 않게 */
+            .deck-area {
+                flex-direction: column-reverse;
+                gap: 8px;
             }
         }
 
@@ -1003,7 +1009,7 @@
     <!-- 로비 화면 -->
     <div class="lobby-container" id="lobby-screen">
         <h2>🎮 게임 로비</h2>
-        <div class="version-badge">v3.0.9</div>
+        <div class="version-badge">v3.1.0</div>
 
         <div id="main-menu">
             <div class="input-group">
@@ -1194,8 +1200,8 @@
                     console.log('Firebase Auth: Signed in anonymously');
                 })
                 .catch((error) => {
+                    // 알림은 사용자가 방 만들기·참가를 누를 때만 (싱글 중에 경고창이 뜨지 않게)
                     console.error('Firebase Auth Error:', error);
-                    alert('서버 인증 실패: ' + error.message);
                 });
         } catch (error) {
             console.error('Firebase 초기화 실패 — 온라인 기능 비활성:', error);
@@ -1220,6 +1226,7 @@
         let lastTurnIndex = -1; // 턴 변경 감지용
         let hostTransferInFlight = false;
         let autoSkipInFlight = false;
+        let restartInFlight = false; // 재시작 요청 진행 중 (연타 방지)
         let hostRetryCount = 0; // 방장 이양 재시도 횟수 (영구 실패 시 무한 재시도 방지)
         let autoSkipRetryCount = 0; // 자동 스킵 재시도 횟수
 
@@ -1469,7 +1476,7 @@
                 .trim()
                 .replace(/\s+/g, ' ');
             const stripped = normalized.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
-            return stripped.slice(0, 10).trim();
+            return Array.from(stripped).slice(0, 10).join('').trim();
         }
 
         // 유틸리티 함수
@@ -1620,6 +1627,13 @@
 
         // 로비 함수
         function showJoinForm() {
+            // 참가 폼에는 닉네임 칸이 없으므로 들어가기 전에 확인
+            const nickInput = document.getElementById('nickname-input');
+            if (!sanitizeNickname(nickInput.value)) {
+                alert('닉네임을 입력해주세요!');
+                nickInput.focus();
+                return;
+            }
             cancelPendingLobbyRequest(); // 방 만들기 응답 대기 중이었다면 그 응답은 무시
             document.getElementById('main-menu').classList.add('hidden');
             document.getElementById('join-form').classList.remove('hidden');
@@ -1669,14 +1683,17 @@
             createPendingAttempt = attempt;
             const creatorId = myPlayerId;
             const isStale = () => attempt !== lobbyAttempt || isSinglePlayer;
+            const CANCELED = 'canceled';
 
             // 같은 코드의 방이 이미 있으면 덮어쓰지 않고 새 코드로 다시 시도 (최대 5번)
+            // 자리는 오프라인으로 만들고, 온라인 표시는 접속 처리(markMeOnline)가 끊김 예약을 건 뒤에만 함
+            // (응답 전에 탭을 닫거나 쓰기가 재전송돼도 영구 온라인 유령 방장이 안 남게)
             const tryCreate = (triesLeft) => {
+                if (isStale()) return Promise.reject(new Error(CANCELED)); // 취소된 요청은 다음 코드로 넘어가지 않음
                 const code = generateRoomCode();
                 const ref = database.ref('rooms/' + code);
-                const presence = ref.child('players/' + creatorId + '/connected');
-                // 끊기면 오프라인 예약을 먼저 걸고 나서 온라인 자리를 씀 (응답 전에 탭을 닫아도 유령 방장이 안 남게)
-                return presence.onDisconnect().set(false).then(() => ref.transaction(current => {
+                return ref.transaction(current => {
+                    if (isStale()) return; // 취소됐으면 쓰지 않음
                     if (current !== null && !isAbandonedRoom(current)) return; // 사용 중인 방 → 중단
                     return {
                         host: creatorId,
@@ -1685,14 +1702,14 @@
                         players: {
                             [creatorId]: {
                                 name: nick, // 지역 변수 사용
-                                connected: true,
+                                connected: false,
                                 joinedAt: Date.now()
                             }
                         }
                     };
-                }, null, false)).then(result => {
+                }, null, false).then(result => {
                     if (result.committed) return { ref, code };
-                    presence.onDisconnect().cancel().catch(() => {});
+                    if (isStale()) throw new Error(CANCELED);
                     if (triesLeft <= 1) throw new Error('빈 방 코드를 찾지 못했습니다. 다시 시도해주세요.');
                     return tryCreate(triesLeft - 1);
                 });
@@ -1711,9 +1728,6 @@
                         delete room.players[creatorId];
                         room.host = pickNextHost(room.players);
                         return room;
-                    }).then(() => {
-                        // 정리가 끝난 뒤에 끊김 예약 취소 (먼저 취소하면 정리 실패 시 영구 온라인 자리가 남음)
-                        ref.child('players/' + creatorId + '/connected').onDisconnect().cancel().catch(() => {});
                     }).catch(() => {});
                     return;
                 }
@@ -1723,16 +1737,17 @@
                 listenToRoom();
                 setupDisconnectHandler();
             }).catch(err => {
-                if (isStale()) return; // 이미 다른 화면으로 간 요청
+                if (isStale() || (err && err.message === CANCELED)) return; // 이미 다른 화면으로 간 요청
                 alert('방 생성 실패: ' + (err && err.message ? err.message : err));
             }).finally(() => {
                 if (createPendingAttempt === attempt) createPendingAttempt = null;
             });
         }
 
-        function joinRoom() {
-            const nick = sanitizeNickname(document.getElementById('nickname-input').value);
-            const roomCode = document.getElementById('room-code-input').value.trim().toUpperCase();
+        function joinRoom(submitted) {
+            // 인증 대기 뒤 다시 불릴 때는 처음 누른 시점의 닉네임·코드를 그대로 씀 (그 사이 입력칸을 바꿔도 다른 방으로 가지 않게)
+            const nick = submitted ? submitted.nick : sanitizeNickname(document.getElementById('nickname-input').value);
+            const roomCode = submitted ? submitted.roomCode : document.getElementById('room-code-input').value.trim().toUpperCase();
 
             if (!nick) {
                 alert('닉네임을 입력해주세요!');
@@ -1752,7 +1767,7 @@
             if (!auth.currentUser) {
                 const waitAttempt = lobbyAttempt;
                 ensureSignedIn().then(() => {
-                    if (waitAttempt === lobbyAttempt && !isSinglePlayer) joinRoom();
+                    if (waitAttempt === lobbyAttempt && !isSinglePlayer) joinRoom({ nick, roomCode });
                 }).catch(err => alertAuthFailOnce(err, waitAttempt));
                 return;
             }
@@ -1768,7 +1783,6 @@
             const joinPlayerId = myPlayerId;
             // 응답 전에 취소·싱글 시작 등으로 화면이 바뀌었는지
             const isStale = () => attempt !== lobbyAttempt || isSinglePlayer;
-            const presence = joinRef.child('players/' + joinPlayerId + '/connected');
 
             roomRef.once('value').then(snapshot => {
                 if (isStale()) return;
@@ -1792,19 +1806,28 @@
                 }
 
                 isHost = false;
-                // 끊기면 오프라인 예약을 먼저 걸고 나서 온라인 자리를 씀 (응답 전에 탭을 닫아도 유령 참가자가 안 남게)
-                return presence.onDisconnect().set(false).then(() => {
-                    if (isStale()) {
-                        presence.onDisconnect().cancel().catch(() => {});
-                        return 'stale';
+                // 방 단위 트랜잭션으로 자리 추가: 그 사이 방이 지워졌거나 시작됐으면 넣지 않음
+                // 자리는 오프라인으로 만들고 온라인 표시는 접속 처리(markMeOnline)가 끊김 예약을 건 뒤에만 함
+                let refusal = null;
+                return joinRef.transaction(room => {
+                    if (room === null) return null; // 빈 캐시 첫 실행 → 서버 값으로 다시 실행
+                    if (isStale()) { refusal = null; return; }
+                    if (!room.host || room.status !== 'waiting') { refusal = '방 상태가 바뀌어 참가할 수 없습니다.'; return; }
+                    // 방금 들어와 아직 온라인 표시 전인 자리(1분 이내)도 정원에 셈 (동시 참가로 7명이 차지 않게)
+                    const nowMs = Date.now();
+                    const taken = Object.values(room.players || {}).filter(p => p &&
+                        (p.connected !== false || (!p.seenOnline && nowMs - (Number(p.joinedAt) || 0) < 60000))).length;
+                    if (taken >= 6) { refusal = '방이 가득 찼습니다! (최대 6명)'; return; }
+                    room.players = room.players || {};
+                    room.players[joinPlayerId] = { name: nick, connected: false, joinedAt: Date.now() };
+                    return room;
+                }).then(result => {
+                    const seated = result && result.committed && result.snapshot &&
+                        result.snapshot.child && result.snapshot.child('players/' + joinPlayerId).exists();
+                    if (!seated) {
+                        if (!isStale()) alert(refusal || '방 참가에 실패했습니다. 다시 시도해주세요.');
+                        return;
                     }
-                    return joinRef.child('players/' + joinPlayerId).set({
-                        name: nick, // 지역 변수 사용
-                        connected: true,
-                        joinedAt: Date.now()
-                    });
-                }).then(res => {
-                    if (res === 'stale') return;
                     // 등록 응답 전에 화면이 바뀌었으면: 대기 중이면 내 자리 삭제, 이미 게임에 배정됐으면 연결 끊김으로만 표시
                     if (isStale()) {
                         joinRef.transaction(room => {
@@ -1814,9 +1837,6 @@
                             if (room.status === 'waiting') delete room.players[joinPlayerId];
                             else seat.connected = false;
                             return room;
-                        }).then(() => {
-                            // 정리가 끝난 뒤에 끊김 예약 취소
-                            presence.onDisconnect().cancel().catch(() => {});
                         }).catch(() => {});
                         return;
                     }
@@ -1878,10 +1898,23 @@
             return candidates.length > 0 ? candidates[0][0] : null;
         }
 
+        // 아직 한 번도 온라인 표시가 안 된 새 자리(만든 지 1분 이내) — 자리는 오프라인으로 생성되기 때문
+        function isPendingSeat(seat) {
+            return !!seat && seat.connected === false && !seat.seenOnline &&
+                Date.now() - (Number(seat.joinedAt) || 0) < 60000;
+        }
+
+        // 방장 자리가 살아 있는지: 온라인이거나, 방금 만들어 온라인 표시 전인 자리
+        // (이 유예가 없으면 먼저 들어온 참가자가 방장을 가져감. 한 번이라도 온라인이었다가 끊긴 방장은 바로 넘김)
+        function isHostSeatAlive(hostData) {
+            if (!hostData) return false;
+            return hostData.connected !== false || isPendingSeat(hostData);
+        }
+
         function ensureHostAssigned(roomData) {
             if (!roomRef || !roomData || !roomData.players || hostTransferInFlight) return;
             const hostData = roomData.host ? roomData.players[roomData.host] : null;
-            if (hostData && hostData.connected !== false) return;
+            if (isHostSeatAlive(hostData)) return;
 
             const nextHost = pickNextHost(roomData.players);
             if (!nextHost) return;
@@ -1890,7 +1923,7 @@
             roomRef.transaction(current => {
                 if (!current || !current.players) return current;
                 const currentHostData = current.host ? current.players[current.host] : null;
-                if (currentHostData && currentHostData.connected !== false) return current;
+                if (isHostSeatAlive(currentHostData)) return current;
                 const replacement = pickNextHost(current.players);
                 if (!replacement) return current;
                 current.host = replacement;
@@ -1942,6 +1975,20 @@
             return fromIndex;
         }
 
+        // 자동 스킵 완료 뒤: 실패면 횟수 제한(최대 5번)을 두고 잠시 뒤 재시도, 성공했을 때만 새 상태 즉시 재확인
+        // (자기 쓰기의 로컬 반영도 새 이벤트로 세지므로, 실패 시 즉시 재확인하면 제한 없이 반복됨)
+        function afterAutoSkip(committed, skipSeq) {
+            autoSkipInFlight = false;
+            if (!committed) {
+                if (autoSkipRetryCount >= 5) return;
+                autoSkipRetryCount++;
+                setTimeout(() => { if (window.lastRoomData) maybeAutoSkipInactiveTurn(window.lastRoomData); }, 700 * autoSkipRetryCount);
+                return;
+            }
+            autoSkipRetryCount = 0;
+            if ((window.roomEventSeq || 0) !== skipSeq && window.lastRoomData) maybeAutoSkipInactiveTurn(window.lastRoomData);
+        }
+
         function maybeAutoSkipInactiveTurn(roomData) {
             if (!isHost || autoSkipInFlight) return false;
             if (!roomData || !roomData.gameState) return false;
@@ -1969,16 +2016,10 @@
                     ...currentStateStamp(roomData.gameState),
                     actorId: currentPlayerId,
                     skipActorCheck: true,
+                    requireHost: true,
                     silentConflict: true,
                     finalizeRanking: true
-                }).then(committed => {
-                    autoSkipInFlight = false;
-                    // 처리 중에 들어온 새 상태는 무시됐으므로 최신 상태로 한 번 더 확인
-                    if ((window.roomEventSeq || 0) !== skipSeq && window.lastRoomData) maybeAutoSkipInactiveTurn(window.lastRoomData);
-                    // 반영이 안 됐으면(다른 쓰기에 밀려 취소 등) 새 이벤트가 없어도 잠시 뒤 다시 확인
-                    else if (!committed && autoSkipRetryCount < 5) { autoSkipRetryCount++; setTimeout(() => { if (window.lastRoomData) maybeAutoSkipInactiveTurn(window.lastRoomData); }, 700 * autoSkipRetryCount); }
-                    if (committed) autoSkipRetryCount = 0;
-                });
+                }).then(committed => afterAutoSkip(committed, skipSeq));
                 return true;
             }
 
@@ -1995,7 +2036,14 @@
                 );
                 const skippedPlayer = currentPlayerId && roomData.players ? roomData.players[currentPlayerId] : null;
                 const skippedName = (skippedPlayer && skippedPlayer.name) || (currentPlayerId ? '플레이어' : '빈 자리');
-                updates.lastAction = `${skippedName} 연결 상태 문제로 턴이 자동 이동되었습니다.`;
+                const skipMsg = `${skippedName} 연결 상태 문제로 턴이 자동 이동되었습니다.`;
+                // 방금 나온 알림(탈출 등)이 이 스킵 문구에 덮여 사라지지 않게 이어 붙임
+                const prevMsg = roomData.gameState.lastAction;
+                // 5초 판정은 이 기기에 그 알림이 도착한 시각으로 (기기마다 시계가 달라 상대 시각과 비교하지 않음)
+                const prevFresh = roomData.gameState.lastActionId === window.lastActionSeenId &&
+                    Date.now() - (window.lastActionSeenAt || 0) < 5000;
+                updates.lastAction = (prevMsg && prevFresh && !String(prevMsg).includes('자동 이동'))
+                    ? `${prevMsg} ${skipMsg}` : skipMsg;
                 updates.lastActionId = Date.now();
             }
 
@@ -2005,15 +2053,10 @@
                 expectedTurnIndex: currentIdx,
                 ...currentStateStamp(roomData.gameState),
                 skipActorCheck: true,
+                requireHost: true,
+                autoSkipFrom: currentIdx, // 서버에서도 그 사람이 비활성일 때만 넘기고, 다음 차례는 서버 상태로 계산
                 silentConflict: true
-            }).then(committed => {
-                autoSkipInFlight = false;
-                // 처리 중에 들어온 새 상태는 무시됐으므로 최신 상태로 한 번 더 확인
-                if ((window.roomEventSeq || 0) !== skipSeq && window.lastRoomData) maybeAutoSkipInactiveTurn(window.lastRoomData);
-                // 반영이 안 됐으면(다른 쓰기에 밀려 취소 등) 새 이벤트가 없어도 잠시 뒤 다시 확인
-                else if (!committed && autoSkipRetryCount < 5) { autoSkipRetryCount++; setTimeout(() => { if (window.lastRoomData) maybeAutoSkipInactiveTurn(window.lastRoomData); }, 700 * autoSkipRetryCount); }
-                    if (committed) autoSkipRetryCount = 0;
-            });
+            }).then(committed => afterAutoSkip(committed, skipSeq));
             return true;
         }
 
@@ -2023,18 +2066,25 @@
         let presenceInfoHandler = null;
         let presenceOnline = false;
         let lastPresenceHealAt = 0;
+        let leavingRoom = false; // 나가기 진행 중 (늦게 도착한 접속 표시가 지운 자리를 되살리지 않게)
 
         function markMeOnline() {
-            if (!roomRef || !myPlayerId) return Promise.resolve();
+            if (leavingRoom || !roomRef || !myPlayerId) return Promise.resolve();
             const meRef = roomRef.child('players/' + myPlayerId + '/connected');
             const room = roomRef;
             const pid = myPlayerId;
+            const seatRef = room.child('players/' + pid);
             return meRef.onDisconnect().set(false).then(() => {
-                // 그 사이 방을 나갔거나 내 자리가 지워졌으면 다시 만들지 않음
-                if (room !== roomRef || pid !== myPlayerId) return;
-                const players = window.lastRoomData && window.lastRoomData.players;
-                if (window.lastRoomData && (!players || !players[pid])) return;
-                return meRef.set(true);
+                // 그 사이 방을 나갔으면(나가기 진행 중 포함) 하지 않음
+                if (leavingRoom || room !== roomRef || pid !== myPlayerId) return;
+                // 서버에 내 자리가 있을 때만 온라인 표시 (화면의 옛 데이터가 아니라 서버 값으로 판단, 지워진 자리는 되살리지 않음)
+                return seatRef.transaction(seat => {
+                    if (seat === null) return null; // 빈 캐시 첫 실행이거나 자리가 없음 → 서버 값으로 다시 확인
+                    if (leavingRoom || seat.connected === true) return; // 나가는 중이거나 이미 온라인 → 쓰지 않음
+                    seat.connected = true;
+                    seat.seenOnline = true; // 한 번이라도 온라인이었음 (새 자리 유예 끝)
+                    return seat;
+                }, null, false);
             }).catch(err => console.warn('presence update failed:', err));
         }
 
@@ -2049,18 +2099,9 @@
             presenceInfoRef.on('value', presenceInfoHandler);
         }
 
-        function teardownPresence() {
-            if (presenceInfoRef && presenceInfoHandler) presenceInfoRef.off('value', presenceInfoHandler);
-            presenceInfoHandler = null;
-            presenceOnline = false;
-            if (roomRef && myPlayerId) {
-                roomRef.child('players/' + myPlayerId + '/connected').onDisconnect().cancel().catch(() => {});
-            }
-        }
-
         // 서버에 연결돼 있는데 내 자리가 오프라인으로 남아 있으면 다시 온라인 표시 (3초에 1번까지)
         function healMyPresence(roomData) {
-            if (!presenceOnline || !roomData || !roomData.players) return;
+            if (leavingRoom || !presenceOnline || !roomData || !roomData.players) return;
             const me = roomData.players[myPlayerId];
             if (!me || me.connected !== false) return;
             const now = Date.now();
@@ -2130,6 +2171,15 @@
                         });
                     });
 
+                    if (gameState.lastActionId && gameState.lastActionId !== window.lastActionSeenId) {
+                        window.lastActionSeenId = gameState.lastActionId;
+                        window.lastActionSeenAt = Date.now();
+                    }
+                    // 새 상태(변경 표시가 바뀜)가 오면 자동 스킵 재시도 횟수를 다시 채움 (한도 소진 뒤 영영 안 하는 일 방지)
+                    if (revOf(gameState) !== window.lastAutoSkipRev) {
+                        window.lastAutoSkipRev = revOf(gameState);
+                        autoSkipRetryCount = 0;
+                    }
                     if (maybeAutoSkipInactiveTurn(roomData)) {
                         return;
                     }
@@ -2238,7 +2288,9 @@
         }
 
         function leaveRoom() {
+            if (leavingRoom) return;
             if (!roomRef) { location.reload(); return; }
+            leavingRoom = true;
             const ref = roomRef;
             const pid = myPlayerId;
             let done = false;
@@ -2246,13 +2298,14 @@
             setTimeout(finish, 1500); // 응답이 늦어도 새로고침은 진행
             if (presenceInfoRef && presenceInfoHandler) presenceInfoRef.off('value', presenceInfoHandler);
             presenceInfoHandler = null;
+            presenceOnline = false;
             ref.off();
-            // 자리 삭제가 반영된 뒤에 '끊기면 오프라인' 예약을 취소 (먼저 취소하면 삭제 전 끊길 때 온라인 자리가 남고,
-            // 취소를 안 하면 새로고침 때 이름 없는 빈 자리가 다시 생김)
-            ref.child('players/' + pid).remove()
-                .then(() => ref.child('players/' + pid + '/connected').onDisconnect().cancel())
-                .catch(() => {})
-                .then(finish);
+            const seat = ref.child('players/' + pid);
+            // 같은 연결로 순서대로 전송: ① 끊기면 자리 전체 삭제로 예약 ② 기존 '끊기면 오프라인' 예약 취소 ③ 자리 삭제
+            // → 어느 시점에 끊겨도 자리가 다시 생기지 않음 (응답을 기다리지 않아 1.5초 제한에도 걸리지 않음)
+            seat.onDisconnect().remove().catch(() => {});
+            seat.child('connected').onDisconnect().cancel().catch(() => {});
+            seat.remove().catch(() => {}).then(finish);
         }
 
         // 게임 시작 (방장만)
@@ -2265,6 +2318,10 @@
 
                 if (playerIds.length < 2) {
                     alert('최소 2명이 필요합니다!');
+                    return;
+                }
+                if (playerIds.length > 6) {
+                    alert('접속자가 7명 이상입니다. 6명 이하가 된 뒤 시작해 주세요.');
                     return;
                 }
 
@@ -2316,14 +2373,22 @@
             }).catch(err => alert('게임 시작 실패: ' + (err && err.message ? err.message : err)));
         }
 
-        // 버려진 방: 방장·상태가 없는 잔해이거나, 접속자가 없고 만든 지 30분이 지난 방 → 새 방 코드로 재사용 가능
+        // 버려진 방 → 새 방 코드로 재사용 가능
+        // - 방장·상태·자리가 없는 잔해
+        // - 접속자가 없고 만든 지 30분 넘은 대기실·끝난 판
+        // - 진행 중인 판은 접속자가 없어도 6시간이 지나야 (전원이 잠깐 끊긴 판을 덮지 않게)
         function isAbandonedRoom(room) {
             if (!room || typeof room !== 'object') return true;
-            if (!room.host || !room.status) return true;
             const ps = Object.values(room.players || {});
+            if (!room.host || !room.status || ps.length === 0) return true;
             const anyoneOnline = ps.some(pl => pl && pl.connected !== false);
-            const age = Date.now() - (Number(room.createdAt) || 0);
-            return !anyoneOnline && age > 30 * 60 * 1000;
+            if (anyoneOnline) return false;
+            // 판이 끝나면 room.status는 'playing'으로 남고 gameState.status만 'finished'가 됨 → 진행 여부는 둘 다로 판단
+            const inProgress = room.status === 'playing' && !(room.gameState && room.gameState.status === 'finished');
+            const created = Number(room.createdAt);
+            if (!created) return !inProgress; // 만든 시각이 없는 옛 방: 진행 중이면 보존
+            const age = Date.now() - created;
+            return age > (inProgress ? 6 * 60 * 60 * 1000 : 30 * 60 * 1000);
         }
 
         // 판마다 새로 만드는 번호 (재시작 전 화면으로 만든 쓰기가 새 판을 덮지 않게)
@@ -2347,63 +2412,53 @@
         }
 
         // 게임 재시작 (방장만)
+        // 결과 화면을 만든 바로 그 판(판 번호·변경 표시)이 서버에서도 끝났을 때만 새 판을 씀 (진행 중인 판을 덮지 않게)
         function restartGame() {
-            if (!isHost) return;
-
-            roomRef.once('value').then(snapshot => {
-                const roomData = snapshot.val();
-                if (!roomData) return;
-
-                // 연결된 플레이어만 추림
-                const playerIds = Object.keys(roomData.players).filter(pid => roomData.players[pid].connected);
-
-                if (playerIds.length < 2) {
-                    alert('최소 2명이 필요합니다!');
+            if (!isHost || !roomRef) return;
+            if (restartInFlight) return;
+            const base = currentStateStamp(gameState);
+            let refusal = null;
+            restartInFlight = true;
+            playShuffleSound();
+            roomRef.transaction(room => {
+                if (room === null) return null; // 빈 캐시 첫 실행 → 서버 값으로 다시 실행
+                refusal = null;
+                const gs = room.gameState;
+                if (room.host !== myPlayerId) { refusal = '방장만 재시작할 수 있습니다.'; return; }
+                if (!gs || gs.status !== 'finished' ||
+                    (typeof gs.roundId === 'string' ? gs.roundId : null) !== base.expectedRoundId ||
+                    revOf(gs) !== base.expectedRev) {
+                    refusal = '판 상태가 바뀌어 재시작하지 않았습니다. 화면을 확인해 주세요.';
                     return;
                 }
-
-                // 승자 확인 (이전 게임 결과)
-                const prevWinnerId = roomData.gameState ? roomData.gameState.winner : null;
-                let startPlayerIndex = 0;
+                const players = room.players || {};
+                const playerIds = Object.keys(players).filter(pid => players[pid] && players[pid].connected);
+                if (playerIds.length < 2) { refusal = '최소 2명이 필요합니다!'; return; }
+                if (playerIds.length > 6) { refusal = '접속자가 7명 이상입니다. 6명 이하가 된 뒤 시작해 주세요.'; return; }
 
                 // 승자가 존재하고 여전히 방에 있다면 그 사람부터 시작
-                if (prevWinnerId && playerIds.includes(prevWinnerId)) {
-                    startPlayerIndex = playerIds.indexOf(prevWinnerId);
-                }
+                const prevWinnerId = gs.winner || null;
+                const startPlayerIndex = prevWinnerId && playerIds.includes(prevWinnerId) ? playerIds.indexOf(prevWinnerId) : 0;
 
-                // 덱 생성 및 셔플
+                // 덱 생성 및 셔플, 5장씩 분배
                 const deck = createDeck();
                 shuffle(deck);
-                playShuffleSound();
-
-                // 카드 분배 (5장씩)
                 const hands = {};
                 playerIds.forEach(pid => {
                     hands[pid] = [];
-                    for (let i = 0; i < 5; i++) {
-                        hands[pid].push(deck.pop());
-                    }
-                    sortHand(hands[pid]); // 카드 정렬
+                    for (let i = 0; i < 5; i++) hands[pid].push(deck.pop());
+                    sortHand(hands[pid]);
                 });
-
-                // 첫 카드
+                // 첫 카드 (특수 카드 제외)
                 let firstCard;
                 do {
                     firstCard = deck.pop();
-                    if (isSpecialCard(firstCard)) {
-                        deck.unshift(firstCard);
-                    } else {
-                        break;
-                    }
+                    if (isSpecialCard(firstCard)) deck.unshift(firstCard); else break;
                 } while (true);
 
-                // 업데이트 데이터 구성
-                const updates = {};
-
-                // 1. 게임 상태 초기화
-                updates['status'] = 'playing';
-                updates['gameState'] = {
-                    status: 'playing', // 상태 명시적 추가
+                room.status = 'playing';
+                room.gameState = {
+                    status: 'playing',
                     deck: deck,
                     discardPile: [firstCard],
                     currentPlayerIndex: startPlayerIndex, // 승자부터 시작
@@ -2414,26 +2469,24 @@
                     skipTurns: 0,
                     playerOrder: playerIds,
                     hands: hands,
-                    prevWinner: prevWinnerId || null, // 디버깅용 (undefined는 Firebase 쓰기 오류)
+                    prevWinner: prevWinnerId, // 디버깅용
                     roundId: newRoundId(), // 판 번호: 이전 판 기준으로 만든 쓰기를 거부
                     rev: '0' // 변경 표시: 쓰기마다 새 값 → 옛 상태로 만든 쓰기를 거부
                 };
-
-                // 2. 플레이어 상태 초기화 (파산, 등수 제거) — 이번 판에 못 낀 사람의 지난 판 등수도 지움
-                Object.keys(roomData.players || {}).forEach(pid => {
-                    updates[`players/${pid}/isBankrupt`] = null;
-                    updates[`players/${pid}/rank`] = null;
+                // 플레이어 상태 초기화 (파산, 등수 제거) — 이번 판에 못 낀 사람의 지난 판 등수도 지움
+                Object.keys(players).forEach(pid => {
+                    if (!players[pid]) return;
+                    delete players[pid].isBankrupt;
+                    delete players[pid].rank;
                 });
-
-                roomRef.update(updates).catch(err => alert('재시작 오류: ' + err.message));
-
-                // 내 카드 영역 다시 표시 (showGameResult에서 숨겨진 경우)
-                const bottomSlot = document.getElementById('slot-bottom');
-                if (bottomSlot) bottomSlot.style.display = '';
-
-                // 선택된 카드 초기화
-                selectedCards = [];
-            });
+                return room;
+            }, (error, committed) => {
+                restartInFlight = false;
+                if (error) { alert('재시작 오류: ' + error.message); return; }
+                if (!committed && refusal) alert(refusal);
+                // 성공하면 새 판 이벤트에서 손패 영역·선택이 정리됨 (거부되면 결과 화면을 그대로 둠)
+            }, false); // 서버가 확정한 패만 화면에 (재실행으로 패가 바뀌어 첫 수가 거부되지 않게)
+            selectedCards = [];
         }
 
         // 서버에서 받은 카드 목록 정규화: 정상 무늬·숫자 조합만 통과, 화면에 쓰는 필드만 남김
@@ -2535,7 +2588,7 @@
 
             document.getElementById('direction').textContent = gameState.direction === 1 ? '⟳ 시계' : '⟲ 반시계';
             document.getElementById('deck-count').textContent = `남은 카드 수: ${gameState.deck.length}`;
-            updateCurrentSuitIndicator(gameState.currentSuit, gameState.attackStack, gameState.attackType);
+            updateCurrentSuitIndicator(gameState.currentSuit, gameState.attackStack, gameState.attackType, gameState.status === 'finished');
             const onlineDeckEl = document.querySelector('.deck');
             // 판이 끝나면 덱을 숨김 (결과 버튼 위에 겹쳐 클릭을 가로채지 않게)
             if (onlineDeckEl) onlineDeckEl.style.visibility = gameState.status === 'finished' ? 'hidden' : '';
@@ -2714,9 +2767,12 @@
         }
 
         // 헤더에 지금 내야 하는 문양을 계속 표시 (7로 바뀐 문양이 알림이 사라진 뒤에도 보이게)
-        function updateCurrentSuitIndicator(suit, attackStack, attackType) {
+        function updateCurrentSuitIndicator(suit, attackStack, attackType, finished) {
             const el = document.getElementById('current-suit');
             if (!el) return;
+            // 판이 끝나면 문양·방어 표시를 숨김 (마지막 공격 카드의 '방어' 지시가 결과와 함께 남지 않게)
+            el.style.display = finished ? 'none' : '';
+            if (finished) return;
             const symbols = { spade: '♠', heart: '♥', diamond: '♦', club: '♣' };
             if (attackStack > 0 && (attackType === 'black-joker' || attackType === 'color-joker')) {
                 // 조커 공격 중에는 문양과 상관없이 ♠A·조커로만 방어 가능
@@ -2791,7 +2847,7 @@
                 const status = rank ? `${rank}등` : (d.isBankrupt ? '파산'
                     : (!playersData[pid] ? '나감' : (wasDisconnected ? '연결 끊김' : '-')));
                 const sortKey = rank || (d.isBankrupt ? 100 : 200);
-                return { pid, name: escapeHtml(d.name || '플레이어'), status, rank, isBankrupt: !!d.isBankrupt, sortKey };
+                return { pid, name: escapeHtml(d.name || (playersData[pid] ? '플레이어' : '알 수 없음')), status, rank, isBankrupt: !!d.isBankrupt, sortKey };
             }).sort((a, b) => a.sortKey - b.sortKey);
             const rankRows = rows.map(r => {
                 const color = r.rank === 1 ? '#fbbf24' : (r.isBankrupt ? '#f87171' : 'white');
@@ -2821,7 +2877,7 @@
                 </button>
                 ` : ''}
                 <button class="btn btn-primary" style="width:100%;margin-top:10px;background-color:#6b7280;position:relative;z-index:9999;" onclick="location.reload()">
-                    🚪 대기실로 나가기
+                    🏠 처음 화면으로
                 </button>
                 ${isHost ? `
                 <button class="btn btn-primary" style="width:100%;margin-top:10px;position:relative;z-index:9999;" onclick="restartGame()">
@@ -2885,6 +2941,7 @@
         }
 
         function toggleCardSelection(index) {
+            if (window.finalizeInFlight) return; // 마지막 카드·파산 쓰기의 서버 확정 대기 중
             // 7 문양 선택 대기 중이거나 판이 끝났으면 카드 선택 불가
             if (window.pendingUpdate) return;
             if (!gameState || gameState.status !== 'playing') return;
@@ -2944,6 +3001,9 @@
 
             // 변경 표시는 호출마다 한 번만 만듦 (재실행마다 바꾸면 바로 이어서 보낸 내 다음 행동이 거부됨)
             const nextRev = newRoundId();
+            // 내 마지막 카드·파산 쓰기는 서버 확정 뒤에만 화면에 반영되므로, 그동안 추가 입력을 막음
+            const blocksInput = !!options.finalizeRanking && !skipActorCheck;
+            if (blocksInput) window.finalizeInFlight = true;
             return new Promise((resolve) => {
                 roomRef.transaction(currentRoom => {
                     if (!currentRoom || !currentRoom.gameState) return currentRoom;
@@ -2964,6 +3024,20 @@
                     if (typeof options.expectedRev === 'string' && revOf(currentState) !== options.expectedRev) {
                         return;
                     }
+                    // 자동 처리는 지금도 방장일 때만
+                    if (options.requireHost && currentRoom.host !== myPlayerId) return;
+                    // 자동 스킵: 그 사이 돌아온 사람(접속 표시는 변경 표시를 안 바꿈)의 차례는 넘기지 않음
+                    if (typeof options.autoSkipFrom === 'number') {
+                        const skipPid = (currentState.playerOrder || [])[options.autoSkipFrom];
+                        if (skipPid && !isPlayerInactiveInRoom(currentRoom, skipPid)) return;
+                    }
+                    // J·K·Q 등 다음 차례 계산에 쓴 '계속하는 사람' 목록이 서버와 다르면(그 사이 끊김·복귀) 거부 → 다시 내기
+                    if (typeof options.expectedActive === 'string' &&
+                        getActivePlayerIds(currentRoom).join(',') !== options.expectedActive) {
+                        return;
+                    }
+                    const statusBefore = currentState.status;
+                    const lastActionIdBefore = currentState.lastActionId;
 
                     if (!skipActorCheck) {
                         const order = currentState.playerOrder || [];
@@ -2987,14 +3061,21 @@
                     });
 
                     // 등수·종료 판정은 트랜잭션 안에서 최신 방 상태로 계산 (재시도 때도 다시 계산)
-                    // 7 문양 선택처럼 저장해 둔 다음 차례는 최신 접속 상태로 다시 계산 (7은 한 칸 진행)
-                    if (typeof options.recomputeNextFrom === 'number') {
+                    // 7 문양 선택·자동 스킵처럼 저장해 둔 다음 차례는 최신 접속 상태로 다시 계산 (한 칸 진행)
+                    const recomputeFrom = typeof options.recomputeNextFrom === 'number' ? options.recomputeNextFrom
+                        : (typeof options.autoSkipFrom === 'number' ? options.autoSkipFrom : null);
+                    if (recomputeFrom !== null) {
                         currentRoom.gameState.currentPlayerIndex = findNextActivePlayerIndexFromRoom(
-                            currentRoom, options.recomputeNextFrom, currentRoom.gameState.direction || 1);
+                            currentRoom, recomputeFrom, currentRoom.gameState.direction || 1);
                     }
 
                     if (options.finalizeRanking) {
                         finalizeRankingInRoom(currentRoom, actorId, !!updates.lastAction);
+                        // 서버 최신 상태로 다시 계산해 보니 바뀐 게 없으면 쓰지 않음 (변경 표시만 바뀌어 다른 사람 행동이 거부되지 않게)
+                        if (Object.keys(updates).length === 0 && currentRoom.gameState.status === statusBefore &&
+                            currentRoom.gameState.lastActionId === lastActionIdBefore) {
+                            return;
+                        }
                     }
 
                     // 쓰기마다 고유한 값 (숫자를 1씩 올리면 아직 확인 안 된 내 쓰기와 다른 사람의 확정 쓰기가
@@ -3003,6 +3084,7 @@
 
                     return currentRoom;
                 }, (error, committed) => {
+                    if (blocksInput) window.finalizeInFlight = false;
                     if (error) {
                         console.error('updateGameState failed:', error);
                         if (!silentConflict) showNotification('전송이 취소됐어요. 화면을 확인하고 다시 해 주세요.');
@@ -3014,7 +3096,7 @@
                         showNotification('다른 변경이 먼저 반영돼서 이번 동작은 취소됐어요. 화면을 확인하고 다시 해 주세요.');
                     }
                     resolve(committed);
-                });
+                }, !options.finalizeRanking); // 판을 끝낼 수 있는 쓰기는 서버가 확정한 뒤에만 화면에 반영 (미확정 승리로 재시작·이탈 방지)
             });
         }
 
@@ -3037,7 +3119,7 @@
             document.getElementById('turn-text').textContent = singleFinished
                 ? '게임 종료'
                 : (currentPlayer ? `${currentPlayer.name}의 턴` : '');
-            updateCurrentSuitIndicator(singlePlayerState.currentSuit, singlePlayerState.attackStack, singlePlayerState.attackType);
+            updateCurrentSuitIndicator(singlePlayerState.currentSuit, singlePlayerState.attackStack, singlePlayerState.attackType, singleFinished);
             const suitPending = isSuitPendingSingle();
             const singleDeckEl = document.querySelector('.deck');
             // 판이 끝나면 덱을 숨김 (결과 버튼 위에 겹쳐 클릭을 가로채지 않게)
@@ -3268,13 +3350,10 @@
             if (player.hand.length === 0) {
                 const currentRank = players.filter(p => p.rank !== null).length + 1;
                 player.rank = currentRank;
+                // 다음 진행을 먼저 예약 (화면 그리기가 실패해도 판이 멈추지 않게)
+                singleTimeout(isGameOverSingle() ? endGameSingle : nextTurnSingle, 1500);
                 setMessage(`🎉 ${player.name}님이 ${currentRank}등으로 탈출!`);
-                renderSingle();
-                if (isGameOverSingle()) {
-                    singleTimeout(endGameSingle, 1500);
-                } else {
-                    singleTimeout(nextTurnSingle, 1500);
-                }
+                try { renderSingle(); } catch (e) { console.error('renderSingle 실패:', e); }
                 return;
             }
 
@@ -3383,13 +3462,10 @@
                 if (humanPlayer && humanPlayer.hand.length === 0) {
                     const currentRank = players.filter(p => p.rank !== null).length + 1;
                     humanPlayer.rank = currentRank;
+                    // 다음 진행을 먼저 예약 (화면 그리기가 실패해도 판이 멈추지 않게)
+                    singleTimeout(isGameOverSingle() ? endGameSingle : nextTurnSingle, 1500);
                     setMessage(`🎉 ${humanPlayer.name}님이 ${currentRank}등으로 탈출!`);
-                    renderSingle();
-                    if (isGameOverSingle()) {
-                        singleTimeout(endGameSingle, 1500);
-                    } else {
-                        singleTimeout(nextTurnSingle, 1500);
-                    }
+                    try { renderSingle(); } catch (e) { console.error('renderSingle 실패:', e); }
                     return;
                 }
 
@@ -3435,8 +3511,8 @@
             }
             sortHand(player.hand); // 카드 정렬
 
-            // ⚠️ 2초 후 하이라이트 제거를 위해 리렌더링
-            setTimeout(() => {
+            // ⚠️ 2초 후 하이라이트 제거를 위해 리렌더링 (재시작 뒤 이전 판 타이머는 판 번호로 무시)
+            singleTimeout(() => {
                 renderSingle();
             }, 2100);
 
@@ -3621,6 +3697,7 @@
                 aiTurnWatchdog = null;
             }
 
+            let drewThisTurn = false; // 이번 AI 턴에 이미 뽑았는지 (예외 복구 때 중복 뽑기 방지)
             try {
                 const player = players[singlePlayerState.currentPlayerIndex];
                 // 사람 차례에 늦게 도착한 AI 타이머(왓치독이 먼저 턴을 넘긴 경우 등)는 사람 턴을 넘기지 않음
@@ -3638,9 +3715,10 @@
                 }
 
                 if (playable.length === 0) {
+                    drewThisTurn = true; // 뽑는 도중 예외가 나도 복구에서 한 번 더 뽑지 않게 먼저 표시
+                    singleTimeout(nextTurnSingle, 500); // 그리기 전에 예약 (그리기 실패로 진행이 사라지지 않게)
                     drawCardsForPlayerSingle(player);
                     renderSingle();
-                    singleTimeout(nextTurnSingle, 500);
                     return;
                 }
 
@@ -3668,12 +3746,13 @@
 
             } catch (e) {
                 console.error('🚨 AI Turn Error:', e);
+                if (drewThisTurn) return; // 이미 뽑고 진행도 예약함 → 한 번 더 뽑지 않음
                 const player = players[singlePlayerState.currentPlayerIndex];
+                singleTimeout(nextTurnSingle, 1000); // 복구 그리기가 또 실패해도 진행은 예약
                 if (player && !player.isHuman) {
                     drawCardsForPlayerSingle(player);
-                    renderSingle();
+                    try { renderSingle(); } catch (e2) { console.error(e2); }
                 }
-                singleTimeout(nextTurnSingle, 1000);
             }
         }
 
@@ -4169,7 +4248,7 @@
             rankHtml += `
             <div style="display:flex; flex-direction:column; gap:10px; margin-top:20px; margin-bottom:30px; position:relative; z-index:600;">
                 <button class="btn btn-primary" style="width:100%; position:relative; z-index:601;" onclick="restartSingleGame()">🔄 게임 재시작 (승자 선)</button>
-                <button class="btn btn-primary" style="width:100%; background-color:#6b7280; position:relative; z-index:601;" onclick="location.reload()">🚪 대기실로 나가기</button>
+                <button class="btn btn-primary" style="width:100%; background-color:#6b7280; position:relative; z-index:601;" onclick="location.reload()">🏠 처음 화면으로</button>
             </div>
             `;
 
@@ -4300,6 +4379,7 @@
         }
 
         const playSelectedCardsOnlineOriginal = function () {
+            if (window.finalizeInFlight) return; // 마지막 카드·파산 쓰기의 서버 확정 대기 중
             console.log('playSelectedCardsOnlineOriginal 호출됨, selectedCards:', selectedCards.length);
             if (!gameState || gameState.status !== 'playing') return;
 
@@ -4328,6 +4408,7 @@
 
             const expectedTurnIndex = gameState.currentPlayerIndex;
             const stamp = currentStateStamp(); // 이 화면이 기준으로 삼은 판·변경 번호
+            const activeKey = window.lastRoomData ? getActivePlayerIds(window.lastRoomData).join(',') : undefined; // 다음 차례 계산에 쓴 '계속하는 사람' 목록
             const cardsToPlay = selectedCards.map(i => myPlayer.hand[i]);
             // 선택 해제로 첫 카드가 바뀌었을 수 있음 → 낼 수 있는 카드를 맨 앞으로, 하나도 없으면 거부
             const leadIdxOnline = cardsToPlay.findIndex(c => c && canPlayCard(c));
@@ -4480,6 +4561,7 @@
             updateGameState(updates, {
                 expectedTurnIndex,
                 ...stamp,
+                expectedActive: activeKey,
                 actorId: myPlayerId,
                 finalizeRanking: newHand.length === 0
             });
@@ -4502,6 +4584,7 @@
                     gameState.deck.length !== baseDeckLen ||
                     gameState.discardPile.length !== baseDiscardLen) {
                     window.pendingUpdate = null;
+                    if (gameState && gameState.status === 'playing') render(); // 강조 복구
                     return;
                 }
 
@@ -4525,6 +4608,8 @@
                     [`hands/${myPlayerId}`]: newHand
                 };
 
+                // 보류를 먼저 풀어야 이어서 일어나는 화면 갱신이 손패·덱 강조를 정상으로 그림
+                window.pendingUpdate = null;
                 // 손패를 다 냈으면 트랜잭션 안에서 등수 부여 (마지막 7은 팝업 없이 탈출하므로 보통은 해당 없음)
                 updateGameState(updates, {
                     expectedTurnIndex,
@@ -4533,11 +4618,12 @@
                     recomputeNextFrom: newHand.length > 0 ? expectedTurnIndex : undefined,
                     finalizeRanking: newHand.length === 0
                 });
-                window.pendingUpdate = null;
+                if (gameState && gameState.status === 'playing') render();
             }
         };
 
         const drawCardOnlineOriginal = function () {
+            if (window.finalizeInFlight) return; // 마지막 카드·파산 쓰기의 서버 확정 대기 중
             // 판이 끝난 뒤(결과 화면) 덱 클릭은 무시
             if (!gameState || gameState.status !== 'playing') return;
             const currentPlayer = players[gameState.currentPlayerIndex];
@@ -4551,6 +4637,7 @@
             if (window.pendingUpdate) return;
             const expectedTurnIndex = gameState.currentPlayerIndex;
             const stamp = currentStateStamp(); // 이 화면이 기준으로 삼은 판·변경 번호
+            const activeKey = window.lastRoomData ? getActivePlayerIds(window.lastRoomData).join(',') : undefined; // 다음 차례 계산에 쓴 '계속하는 사람' 목록
             const cardsToDraw = gameState.attackStack > 0 ? gameState.attackStack : 1;
             const newDeck = [...gameState.deck];
             let newDiscardPile = [...gameState.discardPile];
@@ -4630,6 +4717,7 @@
             updateGameState(updates, {
                 expectedTurnIndex,
                 ...stamp,
+                expectedActive: activeKey,
                 actorId: myPlayerId,
                 finalizeRanking: isBankrupt
             }).then(committed => {
@@ -4638,7 +4726,7 @@
             });
         };
 
-        function showNotification(msg) {
+        function showNotification(msg, durationMs) {
             let el = document.getElementById('game-notification');
             if (!el) {
                 // 동적 생성
@@ -4686,7 +4774,7 @@
             if (window.notificationTimer) clearTimeout(window.notificationTimer);
             window.notificationTimer = setTimeout(() => {
                 el.style.display = 'none';
-            }, 7000);  // 5초 -> 7초
+            }, typeof durationMs === 'number' ? durationMs : 7000);  // 기본 7초 (짧은 안내는 시간 지정)
         }
         // 새로고침/뒤로가기 방지
         window.addEventListener('beforeunload', (e) => {
@@ -4793,12 +4881,13 @@
                                 const turnKey = `${st.currentPlayerIndex}:${st.discardPile.length}:${myHand.length}`;
                                 if (window.lastEnterPressTime && (now - window.lastEnterPressTime < 1000) &&
                                     window.lastEnterTurnKey === turnKey) {
-                                    // 더블 엔터 -> 강제 드로우
-                                    drawCardOnline();
+                                    // 더블 엔터 -> 강제 드로우 (이전 안내는 지움)
+                                    clearGameNotification();
                                     window.lastEnterPressTime = 0;
+                                    drawCardOnline();
                                 } else {
                                     // 첫 번째 엔터 -> 경고 메시지
-                                    showNotification('카드를 낼 수 있습니다! 드로우하려면 엔터를 한 번 더 누르세요.', 'warning');
+                                    showNotification('카드를 낼 수 있습니다! 1초 안에 엔터를 한 번 더 누르면 드로우합니다.', 1200);
                                     window.lastEnterPressTime = now;
                                     window.lastEnterTurnKey = turnKey;
                                 }
